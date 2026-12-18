@@ -1,0 +1,33 @@
+{
+  "name": "aether",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AETHER — self-evolving autonomous agent execution runtime and local-first developer studio",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "cd apps/studio && ./node_modules/.bin/next dev -p 3000",
+    "build": "npm run build -w packages/plugin-sdk -w packages/kernel -w packages/orchestrator -w packages/plugins -w packages/runtime -w packages/cli -w apps/studio",
+    "typecheck": "npm run typecheck -w packages/plugin-sdk -w packages/kernel -w packages/orchestrator -w packages/plugins -w packages/runtime -w packages/cli --if-present && npm run lint -w apps/studio --if-present",
+    "test": "npm run build && npm run test -w packages/plugin-sdk -w packages/kernel -w packages/orchestrator -w packages/plugins -w packages/cli -w apps/studio --if-present && npm run test:integration",
+    "test:integration": "tsx test/integration.spec.ts",
+    "test:studio": "node test/studio-smoke.mjs",
+    "lint": "npm run lint -w apps/studio --if-present",
+    "aether": "node packages/cli/dist/bin/aether.js"
+  },
+  "devDependencies": {
+    "@aether/kernel": "workspace:*",
+    "@aether/orchestrator": "workspace:*",
+    "@aether/plugin-sdk": "workspace:*",
+    "@aether/plugins": "workspace:*",
+    "@aether/runtime": "workspace:*",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.2"
+  }
+}

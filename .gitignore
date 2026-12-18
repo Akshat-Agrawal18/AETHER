@@ -1,0 +1,62 @@
+# See https://help.github.com/articles/ignoring-files-for-a-repository/ for more about ignoring files.
+
+# dependencies
+node_modules
+
+# next.js
+.next/
+out/
+next-env.d.ts
+
+# production
+build/
+dist/
+
+# testing
+coverage/
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+*.log
+dev.log
+dev.out.log
+server.log
+
+# env files
+.env*
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+
+# AETHER runtime artifacts (created on demand per workspace)
+.aether/
+
+# The studio's default workspace: keep the mount point, ignore the contents
+/workspace/*
+!/workspace/.gitkeep
+
+# Sandbox platform artifacts — present in the live environment, never part
+# of the deliverable repository
+.zscripts/
+/skills/
+/db/
+/download/
+/tests/
+/tool-results/
+/examples/
+/mini-services/
+Caddyfile
+prompt
+local-*
+.claude
+.z-ai-config

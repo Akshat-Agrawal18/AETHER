@@ -1,0 +1,51 @@
+{
+  "$comment": "AETHER hybrid model router configuration. Every profile speaks the standard /v1/chat/completions chat protocol, so any compatible endpoint works — a local llama.cpp server (llama-server -m <model.gguf> --port 8080, exposing http://127.0.0.1:8080/v1) or a remote frontier endpoint via env vars. Optional declarative pricing per profile: inputUsdPerMTokens / outputUsdPerMTokens (USD per 1M tokens, non-negative numbers) drive the engine's cumulative cost accounting and the optional engine.sessionCostBudgetUsd hard stop; unset (the default) means the profile is treated as cost-0. No prices are shipped with the defaults — set your own. Optional per-profile retry policy for retryable failures (network errors, 5xx, 429): retry { attempts (integer 1..64), backoffMs (non-negative), backoff ('linear' default | 'exponential'), jitter (0..1 fraction, default 0), maxBackoffMs (cap; required for 'exponential') } — validated fail-closed with unknown fields rejected; absent (the default, as in every shipped profile below) keeps the exact built-in semantics: 3 attempts on a linear 400ms backoff with a bounded Retry-After honored for 429.",
+  "profiles": {
+    "router-local": {
+      "tier": "local",
+      "baseUrl": "http://127.0.0.1:8080/v1",
+      "model": "qwen2.5-0.5b",
+      "apiKeyEnv": "AETHER_LOCAL_API_KEY"
+    },
+    "worker-local": {
+      "tier": "local",
+      "baseUrl": "http://127.0.0.1:8080/v1",
+      "model": "gemma-4-E4B-it",
+      "apiKeyEnv": "AETHER_LOCAL_API_KEY"
+    },
+    "utility-local": {
+      "tier": "local",
+      "baseUrl": "http://127.0.0.1:8080/v1",
+      "model": "qwen2.5-0.5b",
+      "apiKeyEnv": "AETHER_LOCAL_API_KEY"
+    },
+    "router-remote": {
+      "tier": "remote",
+      "baseUrlEnv": "AETHER_BASE_URL",
+      "apiKeyEnv": "AETHER_API_KEY",
+      "model": "aether-frontier-router"
+    },
+    "worker-remote": {
+      "tier": "remote",
+      "baseUrlEnv": "AETHER_BASE_URL",
+      "apiKeyEnv": "AETHER_API_KEY",
+      "model": "aether-frontier-worker"
+    },
+    "utility-remote": {
+      "tier": "remote",
+      "baseUrlEnv": "AETHER_BASE_URL",
+      "apiKeyEnv": "AETHER_API_KEY",
+      "model": "aether-frontier-utility"
+    }
+  },
+  "defaults": {
+    "router": "router-local",
+    "worker": "worker-local",
+    "utility": "utility-local"
+  },
+  "fallbacks": {
+    "router": ["router-remote"],
+    "worker": ["worker-remote"],
+    "utility": ["utility-remote"]
+  }
+}

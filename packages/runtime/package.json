@@ -1,0 +1,24 @@
+{
+  "name": "@aether/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AETHER composition root — wires kernel, orchestrator, plugins and services into a bootstrapped runtime",
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "tsx --test test/*.spec.ts"
+  },
+  "dependencies": {
+    "@aether/plugin-sdk": "workspace:*",
+    "@aether/kernel": "workspace:*",
+    "@aether/orchestrator": "workspace:*",
+    "@aether/plugins": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.2"
+  }
+}
