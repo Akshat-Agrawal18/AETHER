@@ -403,3 +403,59 @@ test("REGRESSION: a broken external plugin file is isolated — boot continues w
     await loopback.stop();
   }
 });
+
+// ---------------------------------------------------------------------------
+// B4: startup fail-closed on an internally inconsistent models.config.json —
+// a config whose fallback chain (or defaults) references an unknown profile
+// must refuse the BOOT, never silently degrade to a partial routing.
+// ---------------------------------------------------------------------------
+
+test("REGRESSION: an inconsistent models config fails the BOOT closed (unknown fallback target, unknown default)", async () => {
+  const workspace = tempWorkspace();
+  const loopback = await new LoopbackModel().start();
+  try {
+    // Case 1: a fallback chain referencing a profile that does not exist.
+    fs.writeFileSync(
+      path.join(workspace, "models.config.json"),
+      JSON.stringify({
+        profiles: {
+          mock: { tier: "local", baseUrl: loopback.url, model: "mock-model" },
+        },
+        defaults: { router: "mock", worker: "mock", utility: "mock" },
+        fallbacks: { worker: ["ghost-profile"] },
+      }),
+      "utf8",
+    );
+    await assert.rejects(
+      () => bootstrapRuntime(workspace),
+      (error: Error) => {
+        assert.match(error.message, /fallbacks\.worker.*unknown profile "ghost-profile"/);
+        return true;
+      },
+      "an unknown fallback target refuses the boot",
+    );
+
+    // Case 2: a purpose default pointing at an undefined profile.
+    fs.writeFileSync(
+      path.join(workspace, "models.config.json"),
+      JSON.stringify({
+        profiles: {
+          mock: { tier: "local", baseUrl: loopback.url, model: "mock-model" },
+        },
+        defaults: { router: "ghost", worker: "mock", utility: "mock" },
+      }),
+      "utf8",
+    );
+    await assert.rejects(
+      () => bootstrapRuntime(workspace),
+      (error: Error) => {
+        assert.match(error.message, /default "router" references unknown profile "ghost"/);
+        return true;
+      },
+      "an unknown default refuses the boot",
+    );
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+    await loopback.stop();
+  }
+});

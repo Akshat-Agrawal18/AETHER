@@ -91,10 +91,10 @@ export function ProvenanceDag({
               className={cn(
                 "group flex w-full min-w-0 items-start gap-2.5 rounded border px-2.5 py-2 text-left",
                 "transition-[background-color,border-color,color] duration-[120ms] ease-out",
-                "focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60",
+                "focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400",
                 selected
-                  ? "border-sky-400/70 bg-[#18181B]"
-                  : "border-[#27272A] bg-[#111113] hover:border-zinc-700 hover:bg-[#141416]",
+                  ? "border-sky-400/70 bg-surface-3"
+                  : "border-border bg-surface-2 hover:border-zinc-700 hover:bg-surface-hover",
               )}
             >
               <span
@@ -177,8 +177,8 @@ function SpineConnector() {
   return (
     <div aria-hidden className="relative h-4">
       <div className="absolute left-[15px] top-0 h-2 w-px bg-zinc-800" />
-      <svg viewBox="0 0 8 8" className="absolute left-[12px] top-[7px] h-2 w-2" fill="none">
-        <path d="M1 2 L4 5 L7 2" stroke="#3F3F46" strokeWidth="1" strokeLinecap="square" />
+      <svg viewBox="0 0 8 8" className="absolute left-[12px] top-[7px] h-2 w-2 text-zinc-700" fill="none">
+        <path d="M1 2 L4 5 L7 2" stroke="currentColor" strokeWidth="1" strokeLinecap="square" />
       </svg>
       <div className="absolute left-[15px] top-[13px] h-[3px] w-px bg-zinc-800" />
     </div>

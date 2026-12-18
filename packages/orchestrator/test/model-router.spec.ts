@@ -15,6 +15,7 @@ import {
   createModelRouter,
   loadModelsConfig,
 } from "../src/model-router";
+import type { ModelsConfig } from "../src/model-router";
 
 function tempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "aether-models-"));
@@ -694,4 +695,60 @@ test("PIN: the models config resolution order holds (explicit path > env var > w
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// ---------------------------------------------------------------------------
+// B4: the SHIPPED repo models.config.json must be internally consistent (every
+// fallback target exists, every default exists, tiers legal) and stay in sync
+// with the router's embedded default, so a broken ship is caught at test time.
+// ---------------------------------------------------------------------------
+
+test("PIN: the shipped repo models.config.json loads and is internally consistent (fallback targets, defaults, tiers) and mirrors the embedded default", () => {
+  const repoConfigPath = path.resolve(__dirname, "..", "..", "..", "models.config.json");
+  assert.ok(fs.existsSync(repoConfigPath), `the repo models.config.json exists at ${repoConfigPath}`);
+  const shipped = loadModelsConfig(repoConfigPath);
+
+  // Every purpose default references a defined profile.
+  for (const [purpose, id] of Object.entries(shipped.defaults)) {
+    assert.ok(
+      shipped.profiles[id] !== undefined,
+      `defaults.${purpose} references profile "${id}" and it exists`,
+    );
+  }
+  // Every fallback target references a defined profile.
+  for (const [purpose, chain] of Object.entries(shipped.fallbacks ?? {})) {
+    for (const id of chain) {
+      assert.ok(
+        shipped.profiles[id] !== undefined,
+        `fallbacks.${purpose} references profile "${id}" and it exists`,
+      );
+    }
+  }
+  // Tiers are legal.
+  for (const [id, profile] of Object.entries(shipped.profiles)) {
+    assert.ok(
+      profile.tier === "local" || profile.tier === "remote",
+      `profile "${id}" declares a legal tier (got "${profile.tier}")`,
+    );
+    assert.ok(typeof profile.model === "string" && profile.model.trim().length > 0, `profile "${id}" declares a model`);
+  }
+  // No shipped prices: the defaults must stay cost-0 until an operator sets
+  // their own (mirrors the embedded-default pin above).
+  for (const profile of Object.values(shipped.profiles)) {
+    assert.equal(profile.inputUsdPerMTokens, undefined);
+    assert.equal(profile.outputUsdPerMTokens, undefined);
+  }
+  // The embedded default mirrors the shipped file (profiles/defaults/
+  // fallbacks deep-equal after validation drops the $comment; an explicit
+  // `undefined` from the validator's normalization is JSON-dropped so the
+  // comparison is shape-exact).
+  const shapeOf = (config: ModelsConfig): unknown =>
+    JSON.parse(
+      JSON.stringify({ profiles: config.profiles, defaults: config.defaults, fallbacks: config.fallbacks ?? {} }),
+    );
+  assert.deepEqual(
+    shapeOf(shipped),
+    shapeOf(EMBEDDED_MODELS_DEFAULT),
+    "the embedded default config stays in sync with the shipped models.config.json",
+  );
 });

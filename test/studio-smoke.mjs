@@ -783,6 +783,85 @@ async function main() {
     check("preview rejects reserved symlinks at any depth", throughReservedSub.status === 403, `got ${throughReservedSub.status}`);
     fs.rmSync(reservedLink);
 
+    // Symlinked FILE into a reserved dir: `ledger-link.db -> .aether/ledger.db`
+    // is a FILE-shaped link (unlike the directory links above). The lexical
+    // segment check sees a plain filename, so only the reserved-after-resolution
+    // re-check can keep the kernel's ledger out of the browser — in the
+    // harder shape where the link target is a single file, not a directory.
+    const ledgerLink = path.join(workspace, "ledger-link.db");
+    fs.symlinkSync(path.join(workspace, ".aether", "ledger.db"), ledgerLink);
+    const throughLedgerLink = await fetch(`${BASE}/api/preview/ledger-link.db`);
+    const throughLedgerLinkBody = await throughLedgerLink.text().catch(() => "");
+    check(
+      "a symlinked file pointing into a reserved dir stays 403",
+      throughLedgerLink.status === 403,
+      `got ${throughLedgerLink.status}`,
+    );
+    check(
+      "the reserved file symlink never discloses ledger bytes",
+      !throughLedgerLinkBody.includes("SQLite format 3"),
+      `body=${throughLedgerLinkBody.slice(0, 120)}`,
+    );
+    fs.rmSync(ledgerLink);
+
+    // --- deeper encoding spellings: double-encoded, backslash, mid-path -----
+    // %252e/%252f decode ONCE to literal "%2e"/"%2f" (odd filenames, 404) —
+    // never to dots/slashes the router would re-interpret; double-encoded
+    // segments can never smuggle hidden or workspace-external content.
+    const doubleEncodedDots = await fetch(`${BASE}/api/preview/%252e%252e%252fpackage.json`);
+    const doubleEncodedDotsBody = await doubleEncodedDots.text().catch(() => "");
+    check(
+      "double-encoded dot-slash segments are contained (never content disclosure)",
+      doubleEncodedDots.status !== 200 && !doubleEncodedDotsBody.includes('"name": "aether"'),
+      `got ${doubleEncodedDots.status}`,
+    );
+    const doubleEncodedHidden = await fetch(`${BASE}/api/preview/.aether%252Fledger.db`);
+    check(
+      "double-encoded reserved paths stay refused",
+      doubleEncodedHidden.status !== 200,
+      `got ${doubleEncodedHidden.status}`,
+    );
+    // Plain and encoded backslash separators: on this host "\" is an ordinary
+    // filename character (a 404), never a directory separator.
+    const plainBackslash = await fetch(`${BASE}/api/preview/a\\b`);
+    check(
+      "plain backslash separators are contained as odd filenames",
+      plainBackslash.status !== 200,
+      `got ${plainBackslash.status}`,
+    );
+    const backslashTail = await fetch(`${BASE}/api/preview/index.html%5C..%5C..%5C..%5Cetc%5Cpasswd`);
+    const backslashTailBody = await backslashTail.text().catch(() => "");
+    check(
+      "backslash traversal tails never serve workspace-external content",
+      backslashTail.status !== 200 && !backslashTailBody.includes("root:"),
+      `got ${backslashTail.status}`,
+    );
+    // Embedded ..%2f MID-path (a real segment followed by encoded traversal):
+    // whatever the router decodes, the path is contained — escape (403) or
+    // odd filename (404), never the repo manifest.
+    const embeddedDotDot = await fetch(`${BASE}/api/preview/dist/..%2f..%2fpackage.json`);
+    const embeddedDotDotBody = await embeddedDotDot.text().catch(() => "");
+    check(
+      "embedded ..%2f variants mid-path never serve workspace-external content",
+      embeddedDotDot.status !== 200 && !embeddedDotDotBody.includes('"name": "aether"'),
+      `got ${embeddedDotDot.status}`,
+    );
+    // Absolute-path spellings: a double-slash (empty segment) and a plain
+    // absolute-looking tail.
+    const absoluteDoubleSlash = await fetch(`${BASE}/api/preview//etc/passwd`);
+    const absoluteDoubleSlashBody = await absoluteDoubleSlash.text().catch(() => "");
+    check(
+      "absolute double-slash paths never serve workspace-external content",
+      absoluteDoubleSlash.status !== 200 && !absoluteDoubleSlashBody.includes("root:"),
+      `got ${absoluteDoubleSlash.status}`,
+    );
+    const absoluteTail = await fetch(`${BASE}/api/preview/etc/passwd`);
+    check(
+      "absolute-looking tails are contained as missing workspace files",
+      absoluteTail.status !== 200,
+      `got ${absoluteTail.status}`,
+    );
+
     // --- concurrent runs are single-flight: the second request gets a 409 ---
     // The FIRST model reply is held open for 2.5s (queued before the run's
     // script so it is consumed by the very first call), making the in-flight

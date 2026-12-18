@@ -643,3 +643,78 @@ test("REGRESSION: a disabled world-sim performs zero verification work — no ov
     setup.dispose();
   }
 });
+
+// ---------------------------------------------------------------------------
+// B2 regression gate: a FAILED verification rolls its overlay back so the
+// next verification of the same path starts from the pristine workspace —
+// no residue, no leaked temp artifacts, exact verdict counts.
+// ---------------------------------------------------------------------------
+
+test("REGRESSION: a failed shadow verification rolls back its overlay — the next verification of the same path starts from clean state", async () => {
+  const setup = makeSetup();
+  try {
+    fs.writeFileSync(path.join(setup.workspaceRoot, "index.html"), GOOD_HTML, "utf8");
+
+    // 1) A file_patch whose replacement produces UNBALANCED html fails
+    //    verification; its materialized change exists only in the overlay.
+    const badPatch = await setup.onEffect({
+      tool: "file_patch",
+      args: { path: "index.html", find: "<div>ok</div>", replace: "<div>unclosed" },
+      sessionId: "s1",
+      workspaceRoot: setup.workspaceRoot,
+    });
+    assert.equal(badPatch.allow, false);
+    // The real workspace is untouched by the failed simulation…
+    assert.equal(fs.readFileSync(path.join(setup.workspaceRoot, "index.html"), "utf8"), GOOD_HTML);
+    // …and the FAILED verification's overlay was rolled back: no temp
+    // artifact from the failure path survives.
+    assert.equal(listOverlays(setup).length, 0, "the failed verification's overlay was rolled back (no leaked temp dirs)");
+
+    // 2) The NEXT verification of the same path starts from CLEAN state: the
+    // search string still exists in the pristine workspace, and the retry
+    // verifies fine. A residue of the failed overlay (or a write-through into
+    // the workspace) would have consumed or corrupted the search string.
+    const retry = await setup.onEffect({
+      tool: "file_patch",
+      args: { path: "index.html", find: "<div>ok</div>", replace: "<div>great</div>" },
+      sessionId: "s1",
+      workspaceRoot: setup.workspaceRoot,
+    });
+    assert.equal(retry.allow, true, "the retry verifies against the pristine workspace, not the failed overlay's leftover");
+    assert.equal(
+      fs.readFileSync(path.join(setup.workspaceRoot, "index.html"), "utf8"),
+      GOOD_HTML,
+      "the real file is still untouched",
+    );
+
+    // 3) A failed file_write to the same path leaves no residue either: the
+    // good write still verifies from clean state, exactly as the first run.
+    const badWrite = await setup.onEffect({
+      tool: "file_write",
+      args: { path: "index.html", content: BAD_HTML },
+      sessionId: "s1",
+      workspaceRoot: setup.workspaceRoot,
+    });
+    assert.equal(badWrite.allow, false);
+    const goodWrite = await setup.onEffect({
+      tool: "file_write",
+      args: { path: "index.html", content: GOOD_HTML },
+      sessionId: "s1",
+      workspaceRoot: setup.workspaceRoot,
+    });
+    assert.equal(goodWrite.allow, true, "a verification after a failed write to the same path starts from clean state");
+    assert.equal(
+      fs.readFileSync(path.join(setup.workspaceRoot, "index.html"), "utf8"),
+      GOOD_HTML,
+      "no simulated content ever leaked into the real workspace",
+    );
+    assert.equal(listOverlays(setup).length, 0, "no overlay temp artifacts survive any failure path");
+
+    // The ledger carries exactly the four expected verdicts — no replayed or
+    // duplicated verification events (zero bloat on the failure path).
+    assert.equal(setup.events.filter((event) => event.kind === "verify_fail").length, 2);
+    assert.equal(setup.events.filter((event) => event.kind === "verify_pass").length, 2);
+  } finally {
+    setup.dispose();
+  }
+});

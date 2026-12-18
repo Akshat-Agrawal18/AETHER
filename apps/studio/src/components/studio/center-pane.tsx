@@ -36,7 +36,7 @@ function PromptBar() {
         placeholder="Describe the goal — the router plans, workers build, world-sim verifies."
         spellCheck={false}
         aria-label="Task goal"
-        className="h-9 min-h-9 flex-1 resize-none rounded border border-zinc-800 bg-[#111113] p-2 font-sans text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-sky-400"
+        className="h-9 min-h-9 flex-1 resize-none rounded border border-zinc-800 bg-surface-2 p-2 font-sans text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-sky-400"
       />
       <div className="flex flex-col items-end gap-1 pt-px">
         <button
@@ -46,7 +46,7 @@ function PromptBar() {
           className={cn(
             "flex items-center gap-1.5 rounded bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950",
             "transition-[background-color,opacity] duration-[120ms] ease-out",
-            "hover:bg-white focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-300 disabled:opacity-40",
+            "hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-40",
           )}
         >
           {running ? (
@@ -79,7 +79,7 @@ function ExecutionStream() {
           type="button"
           onClick={toggleCollapsed}
           aria-expanded={!collapsed}
-          className="flex items-center gap-1.5 rounded font-mono text-[10px] tracking-tight text-zinc-600 transition-[color] duration-[120ms] ease-out hover:text-zinc-400 focus:outline-none focus-visible:text-zinc-300 focus-visible:ring-1 focus-visible:ring-sky-400/50"
+          className="flex items-center gap-1.5 rounded font-mono text-[10px] tracking-tight text-zinc-600 transition-[color] duration-[120ms] ease-out hover:text-zinc-400 focus:outline-none focus-visible:text-zinc-300 focus-visible:ring-2 focus-visible:ring-sky-400"
         >
           <svg
             aria-hidden
@@ -146,7 +146,7 @@ function TabButton({
       className={cn(
         "-mb-px border-b-2 px-px py-2 text-[11px] font-medium tracking-tight",
         "transition-[color,border-color] duration-[120ms] ease-out focus:outline-none",
-        "focus-visible:text-zinc-100 focus-visible:ring-1 focus-visible:ring-sky-400/50",
+        "focus-visible:text-zinc-100 focus-visible:ring-2 focus-visible:ring-sky-400",
         active ? "border-sky-400 text-zinc-100" : "border-transparent text-zinc-500 hover:text-zinc-300",
       )}
     >
@@ -179,11 +179,34 @@ function PreviewContent() {
   );
 }
 
+/**
+ * The FILES-tab load failure: destructive foreground + the one action that can
+ * fix it — props-driven so the presentation is statically testable while
+ * FilesContent keeps the store wiring.
+ */
+export function FileLoadError({ error, onRetry }: { error: string; onRetry: () => void }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+      <span title={error} className="font-mono text-[11px] leading-5 text-rose-400/90">
+        {error}
+      </span>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="rounded border border-zinc-700 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition-[background-color,opacity] duration-[120ms] ease-out hover:bg-zinc-800/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+      >
+        retry
+      </button>
+    </div>
+  );
+}
+
 function FilesContent() {
   const selectedFile = useStudio((state) => state.selectedFile);
   const fileSource = useStudio((state) => state.fileSource);
   const fileBinary = useStudio((state) => state.fileBinary);
   const fileError = useStudio((state) => state.fileError);
+  const refreshSelectedFileSource = useStudio((state) => state.refreshSelectedFileSource);
   const tree = useStudio((state) => state.tree);
 
   if (!selectedFile) {
@@ -212,14 +235,7 @@ function FilesContent() {
           </span>
         </div>
       ) : fileError ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center">
-          <span
-            title={fileError}
-            className="font-mono text-[11px] leading-5 text-rose-400/90"
-          >
-            {fileError}
-          </span>
-        </div>
+        <FileLoadError error={fileError} onRetry={() => void refreshSelectedFileSource()} />
       ) : (
         <pre className="min-h-0 flex-1 overflow-auto whitespace-pre p-3 font-mono text-[11px] tabular-nums text-zinc-400">
           {fileSource ?? ""}
@@ -256,7 +272,7 @@ function DeliverablePane() {
 
 export function CenterPane() {
   return (
-    <main className="flex min-w-0 flex-1 flex-col bg-[#09090B]">
+    <main className="flex min-w-0 flex-1 flex-col bg-surface-1">
       <PromptBar />
       <ExecutionStream />
       <DeliverablePane />

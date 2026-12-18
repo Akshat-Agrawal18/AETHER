@@ -172,6 +172,11 @@ test("CORRUPTED REPO MID-REWIND: a pruned target commit fails cleanly with the l
     fs.rmSync(objectFile);
 
     assert.throws(() => kernel.snapshots.restore(sha), /unknown snapshot commit/);
+    // STRENGTHENED: the failed rewind must leave the worktree UNTOUCHED (no
+    // half-applied revert) — the historical pin checked only the ledger and
+    // the ready flag, not the workspace files.
+    assert.equal(fs.readFileSync(path.join(root, "a.txt"), "utf8"), "one", "earlier effects stay intact");
+    assert.equal(fs.readFileSync(path.join(root, "b.txt"), "utf8"), "two", "the not-yet-reverted file was never half-removed");
     assert.equal(kernel.ledger.verify().ok, true, "the ledger is healthy after the failed rewind");
     assert.equal(kernel.health().snapshotsReady, false, "the store with the pruned object reads as not ready");
   } finally {

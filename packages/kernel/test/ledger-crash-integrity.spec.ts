@@ -70,6 +70,13 @@ test("ATOMICITY (event side): a failing EVENT insert rolls back its chain row to
       "the chain row was rolled back together with the event row",
     );
     assert.equal(ledger.verify().ok, true, "the ledger stays consistent after the aborted append");
+    // STRENGTHENED: consistency alone was the historical pin — the ledger
+    // must also stay APPENDABLE afterwards (a rolled-back append leaves no
+    // torn transaction state that poisons later writers).
+    rawDb(ledger).exec("DROP TRIGGER event_boom");
+    ledger.appendEvent({ sessionId: session.sessionId, kind: "error", payload: "recovered-after-abort" });
+    assert.equal(ledger.countEvents(), eventsBefore + 1, "appends continue cleanly after the aborted append");
+    assert.equal(ledger.verify().ok, true, "the recovered chain still verifies end to end");
   } finally {
     ledger.close();
     fs.rmSync(root, { recursive: true, force: true });

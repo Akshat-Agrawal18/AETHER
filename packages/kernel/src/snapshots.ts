@@ -22,7 +22,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { isReservedPath, truncateTail } from '@aether/plugin-sdk';
 import type { Sha, SnapshotStore } from '@aether/plugin-sdk';
-import { FILE_READ_MAX_BYTES, FILE_READ_MAX_CHARS, readProtectedFile, resolveToolPath } from './tools';
+import { FILE_READ_MAX_BYTES, FILE_READ_MAX_CHARS, readProtectedFile, requireInsideWorkspace, resolveToolPath } from './tools';
 
 /** Options for {@link GitSnapshotStore}. */
 export interface GitSnapshotStoreOptions {
@@ -139,10 +139,16 @@ export class GitSnapshotStore implements SnapshotStore {
   constructor(options: GitSnapshotStoreOptions) {
     // Relative locations resolve against the WORKSPACE ROOT (never the
     // process cwd, which could move the hidden repo outside the workspace).
+    // The git dir must additionally land STRICTLY INSIDE the workspace -
+    // lexically AND physically (a symlinked `.aether`, or an absolute
+    // `snapshotsGitDir` from a config, can never point tenant A's snapshot
+    // store into tenant B's workspace: construction fails closed).
     this.workspaceRoot = path.resolve(options.workspaceRoot);
-    this.gitDir = path.isAbsolute(options.gitDir)
-      ? path.resolve(options.gitDir)
-      : path.resolve(this.workspaceRoot, options.gitDir);
+    this.gitDir = requireInsideWorkspace(
+      this.workspaceRoot,
+      options.gitDir,
+      'GitSnapshotStore: snapshotsGitDir',
+    );
     this.ref = assertValidRef(options.ref);
     if (
       options.gitTimeoutMs !== undefined &&

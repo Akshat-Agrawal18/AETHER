@@ -821,3 +821,86 @@ test("PIN: a tier-aware estimate below the budget never refuses a mixed-tier pri
     await mock.stop();
   }
 });
+
+// ---------------------------------------------------------------------------
+// Cost governance under failure+retry+fallback: the budget hard stop cannot
+// be bypassed by a run whose every worker call first burns a failing primary
+// (retried mid-run) and is then served by a priced fallback — the cumulative
+// accounting must still accumulate over the serving endpoint and trip the
+// stop with exact numbers.
+// ---------------------------------------------------------------------------
+
+test("REGRESSION: the cost budget cannot be bypassed by a mid-run failure+retry+fallback sequence — cumulative accounting holds", async () => {
+  // The worker's PRIMARY endpoint always answers 503 (retried per its policy,
+  // then exhausted); a priced fallback profile serves the actual replies.
+  const flaky = await new MockModelServer().start();
+  const live = await new MockModelServer().start();
+  const workspace = tempWorkspace();
+  try {
+    const { buildEngine } = await import("./helpers");
+    const harness = buildEngine(workspace, live, {
+      // 4 affordable model calls at $0.000014 each (11 prompt + 3 completion
+      // tokens at 1/1 USD per 1M tokens): the 5th call hits the stop.
+      configOverrides: { sessionCostBudgetUsd: 0.000056 },
+      modelsConfig: {
+        profiles: {
+          flaky: {
+            tier: "local",
+            baseUrl: flaky.url,
+            model: "flaky-model",
+            retry: { attempts: 2, backoffMs: 10 },
+            inputUsdPerMTokens: 1,
+            outputUsdPerMTokens: 1,
+          },
+          live: {
+            tier: "local",
+            baseUrl: live.url,
+            model: "live-model",
+            inputUsdPerMTokens: 1,
+            outputUsdPerMTokens: 1,
+          },
+        },
+        defaults: { router: "live", worker: "flaky", utility: "live" },
+        fallbacks: { worker: ["live"] },
+      },
+    });
+    // The worker's primary burns exactly 2 attempts (503, 503) per worker
+    // model call before the fallback serves — 2 worker calls => 4 failures.
+    for (let i = 0; i < 4; i++) {
+      flaky.reply({ httpStatus: 503, body: JSON.stringify({ error: { message: "primary down" } }) });
+    }
+    live.reply(...singleSubtaskReplies("write index.html", "index.html"));
+    const result = await harness.engine.run("build a landing page");
+
+    // The run fails honestly on the budget stop — the retries and the fallback
+    // walk did NOT let it slip past the cap.
+    assert.equal(result.status, "failed");
+    assert.match(result.error ?? "", /session cost budget exhausted/);
+    assert.match(result.error ?? "", /\$0\.000056 spent, budget \$0\.000056/);
+    // The accounting is exact: 4 served calls × $0.000014. The 4 FAILED
+    // attempts on the flaky primary charged nothing (each is usage-less, so
+    // no phantom cost inflated the ledger), and the cost of every call was
+    // attributed from the SERVING (fallback) profile.
+    assert.equal(result.costUsd, 0.000056, "exact cumulative cost across the failure+retry+fallback sequence");
+    // The mid-run failures actually happened: 2 attempts per worker call on
+    // the failing primary…
+    assert.equal(flaky.requests.length, 4, "the worker primary burned its retry policy on both worker calls");
+    // …and the fallback served exactly the 4 affordable calls (plan, dispatch,
+    // both worker turns); the 5th (finalize) was refused before dispatch.
+    assert.equal(live.requests.length, 4, "the budget stop fired before the 5th call left the engine");
+    // The stop is ledgered like every other governance stop.
+    const failures = harness.ledger
+      .listEvents({ sessionId: result.sessionId, kinds: ["llm_request"] })
+      .map((event) => JSON.parse(event.payloadJson ?? "{}") as { ok?: boolean; error?: string })
+      .filter((payload) => payload.ok === false);
+    assert.ok(
+      failures.some((payload) => (payload.error ?? "").includes("session cost budget exhausted")),
+      "the budget stop over a failure+retry sequence is ledgered",
+    );
+    harness.dispose();
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+    await flaky.stop();
+    await live.stop();
+  }
+});

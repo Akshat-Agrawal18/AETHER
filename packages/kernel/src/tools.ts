@@ -20,6 +20,16 @@ import type { ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { isReservedPath, truncateTail } from '@aether/plugin-sdk';
+import { KernelBoundaryError } from './errors';
+import {
+  AETHER_FILE_TOO_LARGE,
+  AETHER_NOT_A_FILE,
+  AETHER_PATH_ESCAPE,
+  AETHER_PATH_INVALID,
+  AETHER_PATH_RESERVED,
+  AETHER_PATH_TOO_DEEP,
+  AETHER_PATH_UNRESOLVABLE,
+} from './errors';
 
 /** `file_read` output cap in characters. */
 export const FILE_READ_MAX_CHARS = 32_768;
@@ -107,19 +117,25 @@ function writeProtected(abs: string, content: string): void {
   }
 }
 
-/** Typed, machine-readable failure codes of the protected file helpers. */
-const ERR_NOT_A_FILE = 'AETHER_NOT_A_FILE';
-const ERR_FILE_TOO_LARGE = 'AETHER_FILE_TOO_LARGE';
+/**
+ * Typed, machine-readable failure codes of the protected file helpers.
+ * Historical pair; both are members of the boundary-code taxonomy in
+ * ./errors (see {@link KernelBoundaryError}).
+ */
+const ERR_NOT_A_FILE = AETHER_NOT_A_FILE;
+const ERR_FILE_TOO_LARGE = AETHER_FILE_TOO_LARGE;
 
-/** Guard error carrying a stable machine-readable code (plus the size for caps). */
-class FileGuardError extends Error {
-  readonly code: string;
+/**
+ * Guard error carrying a stable machine-readable code (plus the size for
+ * caps). A `KernelBoundaryError` so the kernel pipeline can surface the
+ * code into the failed outcome and the persisted error event.
+ */
+class FileGuardError extends KernelBoundaryError {
   readonly size?: number;
 
   constructor(code: string, message: string, size?: number) {
-    super(message);
+    super(code, message);
     this.name = 'FileGuardError';
-    this.code = code;
     this.size = size;
   }
 }
@@ -245,27 +261,36 @@ export interface ResolvedToolPath {
  *    re-checking the reserved areas on the RESOLVED path (including the
  *    not-yet-existing tail).
  *
- * Throws a precise `Error` naming the offending input; callers translate the
- * throw into their failure channel (tool error event, gate denial or skipped
- * diff hunk). Resolution happens immediately before the caller's operation,
- * which keeps the check as TOCTOU-tight as the Node API allows; write paths
- * additionally re-resolve after parent-directory creation.
+ * Throws a typed {@link KernelBoundaryError} with a stable `AETHER_*` code
+ * (see ./errors) and the precise historical message naming the offending
+ * input; callers translate the throw into their failure channel (tool error
+ * event, gate denial or skipped diff hunk), and the kernel pipeline carries
+ * the code additively into the failed outcome and the error event. Resolution
+ * happens immediately before the caller's operation, which keeps the check
+ * as TOCTOU-tight as the Node API allows; write paths additionally
+ * re-resolve after parent-directory creation.
  */
 export function resolveToolPath(workspaceRoot: string, relPath: string): ResolvedToolPath {
   if (typeof relPath !== 'string' || relPath.length === 0) {
-    throw new Error(`path must be a non-empty string: ${String(relPath)}`);
+    throw new KernelBoundaryError(
+      AETHER_PATH_INVALID,
+      `path must be a non-empty string: ${String(relPath)}`,
+    );
   }
   const absRoot = path.resolve(workspaceRoot);
   const abs = path.resolve(absRoot, relPath);
   if (abs !== absRoot && !abs.startsWith(absRoot + path.sep)) {
-    throw new Error(`path escapes workspace root: ${relPath}`);
+    throw new KernelBoundaryError(AETHER_PATH_ESCAPE, `path escapes workspace root: ${relPath}`);
   }
   let realRoot: string;
   try {
     realRoot = fs.realpathSync(absRoot);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? 'unknown';
-    throw new Error(`workspace root is not resolvable: ${absRoot} (${code})`);
+    throw new KernelBoundaryError(
+      AETHER_PATH_UNRESOLVABLE,
+      `workspace root is not resolvable: ${absRoot} (${code})`,
+    );
   }
   let probe = abs;
   const tail: string[] = [];
@@ -276,7 +301,10 @@ export function resolveToolPath(workspaceRoot: string, relPath: string): Resolve
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code !== 'ENOENT') {
-        throw new Error(`path is not resolvable inside the workspace: ${relPath} (${code ?? 'unknown'})`);
+        throw new KernelBoundaryError(
+          AETHER_PATH_UNRESOLVABLE,
+          `path is not resolvable inside the workspace: ${relPath} (${code ?? 'unknown'})`,
+        );
       }
       // The tail components do not exist yet: remember them and resolve the
       // nearest existing ancestor instead. `abs` was already resolved
@@ -284,27 +312,103 @@ export function resolveToolPath(workspaceRoot: string, relPath: string): Resolve
       tail.unshift(path.basename(probe));
       const parent = path.dirname(probe);
       if (parent === probe) {
-        throw new Error(`path escapes workspace root: ${relPath}`);
+        throw new KernelBoundaryError(AETHER_PATH_ESCAPE, `path escapes workspace root: ${relPath}`);
       }
       probe = parent;
       continue;
     }
     if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
-      throw new Error(`path escapes workspace root via symlink: ${relPath} (resolves to ${real})`);
+      throw new KernelBoundaryError(
+        AETHER_PATH_ESCAPE,
+        `path escapes workspace root via symlink: ${relPath} (resolves to ${real})`,
+      );
     }
     const resolved = tail.length === 0 ? real : path.join(real, ...tail);
     const rel = relativePosix(realRoot, resolved);
     if (isReservedPath(rel)) {
-      throw new Error(`reserved path rejected: ${relPath} (resolves to ${rel})`);
+      throw new KernelBoundaryError(
+        AETHER_PATH_RESERVED,
+        `reserved path rejected: ${relPath} (resolves to ${rel})`,
+      );
     }
     return { realRoot, abs: resolved, rel };
   }
-  throw new Error(`path is too deep to resolve inside the workspace: ${relPath}`);
+  throw new KernelBoundaryError(
+    AETHER_PATH_TOO_DEEP,
+    `path is too deep to resolve inside the workspace: ${relPath}`,
+  );
 }
 
 function relativePosix(realRoot: string, abs: string): string {
   const rel = path.relative(realRoot, abs);
   return rel.length > 0 ? rel.split(path.sep).join('/') : '.';
+}
+
+/**
+ * Containment assertion for kernel-OWNED state locations (the ledger
+ * database, the hidden snapshot repository, the managed keyfile directory):
+ * the candidate must land STRICTLY INSIDE the workspace root - lexically,
+ * AND physically (the nearest existing ancestor is resolved through
+ * `realpath`, so a symlinked `.aether` cannot redirect kernel state into a
+ * foreign workspace). A misconfigured absolute path (or a symlink spelling)
+ * that resolves outside the root fails CLOSED at construction with a typed
+ * {@link KernelBoundaryError} instead of silently writing tenant state into
+ * another workspace.
+ */
+export function requireInsideWorkspace(workspaceRoot: string, candidate: string, what: string): string {
+  const absRoot = path.resolve(workspaceRoot);
+  const abs = path.resolve(absRoot, candidate);
+  if (abs === absRoot || !abs.startsWith(absRoot + path.sep)) {
+    throw new KernelBoundaryError(
+      AETHER_PATH_ESCAPE,
+      `${what} "${candidate}" resolves outside the workspace root (${absRoot})`,
+    );
+  }
+  let realRoot: string;
+  try {
+    realRoot = fs.realpathSync(absRoot);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? 'unknown';
+    throw new KernelBoundaryError(
+      AETHER_PATH_UNRESOLVABLE,
+      `${what}: workspace root is not resolvable: ${absRoot} (${code})`,
+    );
+  }
+  // Walk to the nearest EXISTING ancestor and require its REAL path to stay
+  // inside the real root (the not-yet-existing tail is lexical and was
+  // already boundary-checked above).
+  let probe = abs;
+  for (let guard = 0; guard < RESOLUTION_GUARD_MAX; guard += 1) {
+    let real: string;
+    try {
+      real = fs.realpathSync(probe);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT') {
+        throw new KernelBoundaryError(
+          AETHER_PATH_UNRESOLVABLE,
+          `${what} "${candidate}" is not resolvable inside the workspace (${code ?? 'unknown'})`,
+        );
+      }
+      const parent = path.dirname(probe);
+      if (parent === probe) {
+        throw new KernelBoundaryError(
+          AETHER_PATH_ESCAPE,
+          `${what} "${candidate}" resolves outside the workspace root (${absRoot})`,
+        );
+      }
+      probe = parent;
+      continue;
+    }
+    if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
+      throw new KernelBoundaryError(
+        AETHER_PATH_ESCAPE,
+        `${what} "${candidate}" resolves outside the workspace root via symlink (${real})`,
+      );
+    }
+    return abs;
+  }
+  throw new KernelBoundaryError(AETHER_PATH_TOO_DEEP, `${what} "${candidate}" is too deep to resolve inside the workspace`);
 }
 
 /** Execution context handed to every built-in tool. */
@@ -330,6 +434,16 @@ export type KernelToolHandler = (
 
 function fail(output: string): KernelToolOutcome {
   return { ok: false, exitCode: 1, output };
+}
+
+/**
+ * Failed outcome carrying a stable boundary code (`meta.code`, additive): the
+ * guard-level refusals the file tools translate into RESULTS (not throws)
+ * stay machine-readable for enterprise consumers, exactly like the thrown
+ * containment violations the kernel pipeline converts for them.
+ */
+function failCoded(output: string, code: string): KernelToolOutcome {
+  return { ok: false, exitCode: 1, output, meta: { code } };
 }
 
 function requireString(value: unknown, tool: string, field: string): string {
@@ -366,10 +480,11 @@ function fileRead(args: Record<string, unknown>, ctx: KernelToolContext): Kernel
   } catch (error) {
     if (isMissingFile(error)) return fail(`file not found: ${relPath}`);
     const guard = asFileGuardError(error);
-    if (guard?.code === ERR_NOT_A_FILE) return fail(`not a readable file: ${relPath}`);
+    if (guard?.code === ERR_NOT_A_FILE) return failCoded(`not a readable file: ${relPath}`, ERR_NOT_A_FILE);
     if (guard?.code === ERR_FILE_TOO_LARGE) {
-      return fail(
+      return failCoded(
         `file is ${guard.size} bytes and exceeds the ${FILE_READ_MAX_BYTES}-byte read cap: ${relPath}`,
+        ERR_FILE_TOO_LARGE,
       );
     }
     throw error; // ELOOP (TOCTOU), EACCES, ... — loud, fail closed
@@ -399,7 +514,7 @@ function fileWrite(args: Record<string, unknown>, ctx: KernelToolContext): Kerne
     writeProtected(final.abs, content);
   } catch (error) {
     if (asFileGuardError(error)?.code === ERR_NOT_A_FILE) {
-      return fail(`not a writable regular file: ${relPath}`);
+      return failCoded(`not a writable regular file: ${relPath}`, ERR_NOT_A_FILE);
     }
     throw error;
   }
@@ -420,8 +535,9 @@ function filePatch(args: Record<string, unknown>, ctx: KernelToolContext): Kerne
     if (isMissingFile(error)) return fail(`file not found: ${relPath}`);
     const guard = asFileGuardError(error);
     if (guard?.code === ERR_FILE_TOO_LARGE) {
-      return fail(
+      return failCoded(
         `file is ${guard.size} bytes and exceeds the ${FILE_READ_MAX_BYTES}-byte patch read cap: ${relPath}`,
+        ERR_FILE_TOO_LARGE,
       );
     }
     throw error;

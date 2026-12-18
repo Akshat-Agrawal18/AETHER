@@ -74,7 +74,7 @@ export default function Home() {
   }, []);
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-[#09090B] text-zinc-50">
+    <div className="flex h-dvh flex-col overflow-hidden bg-surface-1 text-zinc-50">
       <Header />
       <div className="relative flex min-h-0 flex-1">
         <LeftRail />

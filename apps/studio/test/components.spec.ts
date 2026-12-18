@@ -30,7 +30,9 @@ import type { WHEdge, WHGraph, WHNode } from "@aether/plugin-sdk";
 import { DiffViewer } from "@/components/studio/diff-viewer";
 import { Inspector } from "@/components/studio/inspector";
 import { ProvenanceDag } from "@/components/studio/dag";
-import { CenterPane } from "@/components/studio/center-pane";
+import { CenterPane, FileLoadError } from "@/components/studio/center-pane";
+import { GraphBody } from "@/components/studio/dev-drawer";
+import { LeftRail, RailError } from "@/components/studio/left-rail";
 import { Header, HealthStatus } from "@/components/studio/header";
 import { CommandBarDialog, type CommandAction } from "@/components/studio/command-bar";
 
@@ -64,6 +66,146 @@ function renderDag(nodes: WHNode[], edges?: WHEdge[], selectedNodeId: string | n
 // ---------------------------------------------------------------------------
 // DAG: relation badges, status dots, reverted line-through, a11y labels
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Pass-7 craft: tokenized elevation surfaces + explicit empty/error states
+// ---------------------------------------------------------------------------
+
+test("the DAG rides the shared surface tokens and the 2px focus ring", () => {
+  const markup = renderDag([node()]);
+  assert.ok(markup.includes("bg-surface-2"), "node cards ride the surface-2 token");
+  assert.ok(
+    markup.includes("hover:bg-surface-hover"),
+    "the hover step rides the surface-hover token",
+  );
+  assert.ok(
+    !markup.includes("#18181B") && !markup.includes("#111113") && !markup.includes("#141416") && !markup.includes("#27272A"),
+    "no ad-hoc surface hexes leak into the DAG markup",
+  );
+  const selected = renderDag([node()], undefined, "sess_1#step_01");
+  assert.ok(selected.includes("bg-surface-3"), "the selected node rides the surface-3 token");
+  assert.ok(
+    markup.includes("focus-visible:ring-2"),
+    "the DAG node button carries the 2px focus-visible ring",
+  );
+});
+
+test("every center-pane panel states its empty state explicitly (no silent blanks)", () => {
+  // Initial store state: empty log, no preview file, no selected file.
+  const markup = renderToStaticMarkup(React.createElement(CenterPane));
+  assert.ok(markup.includes("idle · no events yet"), "the execution stream's empty state");
+  assert.ok(markup.includes("No deliverable yet"), "the preview tab's empty state");
+});
+
+test("the FILES-tab load error renders in destructive foreground with a retry", () => {
+  const markup = renderToStaticMarkup(
+    React.createElement(FileLoadError, {
+      error: "file too large to preview: huge.txt (5,242,880 bytes)",
+      onRetry: () => {},
+    }),
+  );
+  assert.ok(markup.includes("file too large to preview"), "the actual error renders");
+  assert.ok(markup.includes("text-rose-400"), "the error renders in destructive foreground");
+  const retry = markup.split("<button").find((chunk) => chunk.includes(">retry</button>"));
+  assert.ok(retry, "the FILES error carries a retry affordance");
+  assert.ok(retry?.includes("focus-visible:ring-2"), "the retry button carries the 2px ring");
+});
+
+test("the left rail states empty and error explicitly with retry affordances", () => {
+  // Initial store state: no sessions, empty tree, unresolved models.
+  const empty = renderToStaticMarkup(React.createElement(LeftRail));
+  assert.ok(
+    empty.includes("No sessions yet — run a goal or"),
+    "the sessions empty state names the way forward",
+  );
+  assert.ok(empty.includes("Workspace is empty — runs write deliverables here"), "the tree empty state");
+  assert.ok(empty.includes("resolving profiles…"), "the models loading state is text, never a blank");
+
+  const failed = renderToStaticMarkup(
+    React.createElement(RailError, { label: "sessions endpoint returned HTTP 500", onRetry: () => {} }),
+  );
+  assert.ok(
+    failed.includes("refresh failed · sessions endpoint returned HTTP 500"),
+    "the rail error states the failure",
+  );
+  const retry = failed.split("<button").find((chunk) => chunk.includes(">retry</button>"));
+  assert.ok(retry, "the rail error carries a retry affordance");
+  assert.ok(retry?.includes("focus-visible:ring-2"), "the retry button carries the 2px ring");
+  assert.ok(
+    failed.includes("text-rose-400/90"),
+    "the error row stays destructive-foreground (the retry button stays zinc)",
+  );
+});
+
+test("the dev drawer's graph pane states empty, loading and failure explicitly", () => {
+  const empty = renderToStaticMarkup(
+    React.createElement(GraphBody, {
+      nodes: [],
+      edges: undefined,
+      selectedNodeId: null,
+      loading: false,
+      error: null,
+      onRetry: null,
+      onSelect: () => {},
+    }),
+  );
+  assert.ok(empty.includes("No provenance — run a task first"), "the empty state renders");
+
+  const loading = renderToStaticMarkup(
+    React.createElement(GraphBody, {
+      nodes: [],
+      edges: undefined,
+      selectedNodeId: null,
+      loading: true,
+      error: null,
+      onRetry: null,
+      onSelect: () => {},
+    }),
+  );
+  assert.ok(loading.includes("compiling graph…"), "the loading state is text, never a bare spinner");
+
+  const failed = renderToStaticMarkup(
+    React.createElement(GraphBody, {
+      nodes: [],
+      edges: undefined,
+      selectedNodeId: null,
+      loading: false,
+      error: "provenance endpoint returned HTTP 500",
+      onRetry: () => {},
+      onSelect: () => {},
+    }),
+  );
+  assert.ok(failed.includes("provenance compile failed"), "the failure is stated in words");
+  assert.ok(failed.includes("provenance endpoint returned HTTP 500"), "the actual error text renders");
+  assert.ok(failed.includes("text-rose-400"), "the failure renders in destructive foreground");
+  const retry = failed.split("<button").find((chunk) => chunk.includes(">retry</button>"));
+  assert.ok(retry, "the drawer error carries a retry affordance");
+  assert.ok(retry?.includes("focus-visible:ring-2"), "the retry button carries the 2px ring");
+
+  // A failure with no session selected renders the error WITHOUT a retry
+  // button (there is nothing to retry) — never a silent blank.
+  const noSession = renderToStaticMarkup(
+    React.createElement(GraphBody, {
+      nodes: [],
+      edges: undefined,
+      selectedNodeId: null,
+      loading: false,
+      error: "provenance endpoint returned HTTP 500",
+      onRetry: null,
+      onSelect: () => {},
+    }),
+  );
+  assert.ok(noSession.includes("provenance compile failed"), "the error still renders");
+  assert.ok(!noSession.includes("<button"), "no retry button without a retryable session");
+});
+
+test("the command dialog rides the surface-2 token (no ad-hoc dialog hexes)", () => {
+  const markup = renderToStaticMarkup(
+    React.createElement(CommandBarDialog, { actions: COMMAND_ACTIONS, close: () => {} }),
+  );
+  assert.ok(markup.includes("bg-surface-2"), "the dialog surface rides the shared token");
+  assert.ok(!markup.includes("#111113"), "no ad-hoc card hex in the dialog markup");
+});
 
 test("the DAG derives dep/ver/rev micro-badges from the compiled edges", () => {
   const nodes = [
@@ -229,9 +371,9 @@ test("every tab-like control in the center pane carries a visible focus ring cla
   // Keyboard operators must SEE where focus is: text-color-only focus states
   // are invisible against the zinc-600/700 palette. The PREVIEW/FILES tabs
   // and the EXECUTION stream toggle need a focus-visible ring like the DAG
-  // nodes already have.
+  // nodes already have — 2px full-opacity sky, visible against zinc-900.
   const markup = renderToStaticMarkup(React.createElement(CenterPane));
-  const ringedButtons = markup.split("<button").filter((chunk) => chunk.includes("focus-visible:ring-1"));
+  const ringedButtons = markup.split("<button").filter((chunk) => chunk.includes("focus-visible:ring-2"));
   assert.ok(
     ringedButtons.length >= 3,
     `expected the stream toggle + both tab buttons focus-ringed, found ${ringedButtons.length}`,
@@ -252,8 +394,8 @@ test("the Inspector's WH channel tabs carry a visible focus ring class", () => {
   const tabs = markup.split("<button").filter((chunk) => chunk.includes('role="tab"'));
   assert.equal(tabs.length, 4, "WHAT/WHICH/HOW/WHY tabs render");
   assert.ok(
-    tabs.every((chunk) => chunk.includes("focus-visible:ring-1")),
-    "every WH tab carries the focus-visible ring",
+    tabs.every((chunk) => chunk.includes("focus-visible:ring-2")),
+    "every WH tab carries the 2px focus-visible ring",
   );
 });
 
@@ -320,10 +462,14 @@ test("the command bar dialog's option buttons carry a visible focus ring and lab
   const options = markup.split("<button").filter((chunk) => chunk.includes('role="option"'));
   assert.equal(options.length, 3, "every action renders as one option");
   assert.ok(
-    options.every((chunk) => chunk.includes("focus-visible:ring-1")),
-    "every command option carries the focus-visible ring",
+    options.every((chunk) => chunk.includes("focus-visible:ring-2")),
+    "every command option carries the 2px focus-visible ring",
   );
   assert.ok(markup.includes("3/3"), "the footer count renders");
+  assert.ok(
+    markup.includes("tabular-nums"),
+    "the footer count renders with tabular numerals",
+  );
   // Store-driven mount: the wrapper stays null while closed (fresh state per
   // open is the remount contract, not a leak).
   const closed = renderToStaticMarkup(React.createElement(Header));

@@ -36,3 +36,19 @@ export {
   SHELL_MAX_TIMEOUT_MS,
   SHELL_MAX_BUFFER_BYTES,
 } from './tools';
+export { KernelBoundaryError, boundaryCodeOf } from './errors';
+export type { KernelBoundaryErrorCode } from './errors';
+export {
+  AETHER_PATH_INVALID,
+  AETHER_PATH_ESCAPE,
+  AETHER_PATH_UNRESOLVABLE,
+  AETHER_PATH_RESERVED,
+  AETHER_PATH_TOO_DEEP,
+  AETHER_NOT_A_FILE,
+  AETHER_FILE_TOO_LARGE,
+  AETHER_LOCK_HELD,
+  AETHER_LOCK_STALE,
+  AETHER_LOCK_CORRUPT,
+} from './errors';
+export { redactSecrets, redactMetaSecrets, redactTreeSecrets, REDACT_MAX_MATCHES } from './redact';
+export type { RedactionKind } from './redact';

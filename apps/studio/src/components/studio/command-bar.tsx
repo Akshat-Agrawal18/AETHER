@@ -67,7 +67,7 @@ export function CommandBarDialog({ actions, close }: { actions: CommandAction[];
       role="presentation"
     >
       <div
-        className="absolute left-1/2 top-1/4 w-[420px] max-w-[90vw] -translate-x-1/2 rounded border border-zinc-800 bg-[#111113]"
+        className="absolute left-1/2 top-1/4 w-[420px] max-w-[90vw] -translate-x-1/2 rounded border border-zinc-800 bg-surface-2"
         onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -84,7 +84,7 @@ export function CommandBarDialog({ actions, close }: { actions: CommandAction[];
           placeholder="Type a command…"
           spellCheck={false}
           aria-label="Command filter"
-          className="w-full bg-transparent px-3 py-2.5 font-sans text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+          className="w-full bg-transparent px-3 py-2.5 font-sans text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-400"
         />
         <div ref={listRef} className="max-h-64 overflow-y-auto border-t border-zinc-800" role="listbox">
           {filtered.length === 0 ? (
@@ -101,7 +101,7 @@ export function CommandBarDialog({ actions, close }: { actions: CommandAction[];
                 className={cn(
                   "flex h-8 w-full items-center justify-between gap-2 px-3 text-left text-xs text-zinc-300",
                   "transition-[background-color] duration-[120ms] ease-out",
-                  "focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-sky-400/50",
+                  "focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-400",
                   index === clampedIndex && "bg-zinc-800/60",
                 )}
               >
@@ -113,7 +113,7 @@ export function CommandBarDialog({ actions, close }: { actions: CommandAction[];
         </div>
         <div className="flex items-center justify-between border-t border-zinc-800/60 px-3 py-1.5">
           <span className="font-mono text-[10px] text-zinc-700">↑↓ navigate · ↩ run · esc close</span>
-          <span className="font-mono text-[10px] text-zinc-700">{filtered.length}/{actions.length}</span>
+          <span className="font-mono text-[10px] tabular-nums text-zinc-700">{filtered.length}/{actions.length}</span>
         </div>
       </div>
     </div>

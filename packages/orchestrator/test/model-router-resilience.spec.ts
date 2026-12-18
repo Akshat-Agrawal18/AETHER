@@ -920,3 +920,234 @@ test("REGRESSION: persistent 5xx walks the fallback chain IN ORDER across multip
     await server.stop();
   }
 });
+
+// ---------------------------------------------------------------------------
+// Enterprise-pilot gap pins: the abort actually releases the connection, a
+// huge/garbage Retry-After never stalls the run, fallback chains that name the
+// primary (or duplicate ids) never loop, and credentials follow config
+// semantics (no Authorization header is fabricated for an unkeyed profile).
+// ---------------------------------------------------------------------------
+
+test("PIN: the per-attempt timeout ABORTS the in-flight request — the server-side socket is released, never left hanging", async () => {
+  const server = await new RawServer().start();
+  const root = tempDir();
+  // Server-side connection tracking: every socket the client opens for a
+  // timed-out attempt must be CLOSED by the client-side abort. A timeout that
+  // only rejected the fetch promise without wiring the AbortController would
+  // park connections on the hung endpoint until the server's own keep-alive
+  // timeout (minutes) — an enterprise pilot cannot ship that.
+  const sockets: import("node:net").Socket[] = [];
+  let closed = 0;
+  server.server.on("connection", (socket) => {
+    sockets.push(socket);
+    socket.on("close", () => {
+      closed += 1;
+    });
+  });
+  try {
+    writeConfig(root, { mock: { tier: "local", baseUrl: server.url, model: "mock-model", timeoutMs: 200 } }, { router: "mock", worker: "mock", utility: "mock" });
+    // Accepts the request and never answers: every attempt runs into the
+    // per-attempt timeout abort.
+    server.always((_req, _res) => {
+      /* silence */
+    });
+    const { router, telemetry } = buildRouter(root);
+    await assert.rejects(
+      () => router.route("worker").complete({ messages: [] }),
+      (error: Error) => {
+        assert.match(error.message, /timed out after 200ms/);
+        return true;
+      },
+    );
+    assert.equal(server.requests.length, 3, "the full retry policy ran (3 timeout attempts)");
+    assert.ok(sockets.length >= 3, `each timed-out attempt opened a connection (${sockets.length} sockets for 3 attempts)`);
+    // Poll briefly: the close events fire as the aborts land.
+    const deadline = Date.now() + 2_000;
+    while (closed < sockets.length && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(
+      closed,
+      sockets.length,
+      `every connection opened for the timed-out attempts was released server-side (closed ${closed}/${sockets.length}) — the AbortController is wired through fetch, no socket is left parked on the hung endpoint`,
+    );
+    assert.ok(telemetry.every((info) => info.ok === false && /timed out after 200ms/.test(info.error ?? "")));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    await server.stop();
+  }
+});
+
+test("PIN: a 429 with a huge Retry-After stays bounded END TO END — the call returns in seconds, never a minute-scale stall", async () => {
+  const server = await new RawServer().start();
+  const root = tempDir();
+  try {
+    writeConfig(root, { mock: { tier: "local", baseUrl: server.url, model: "mock-model" } }, { router: "mock", worker: "mock", utility: "mock" });
+    // The server asks for TWO HOURS of patience. The router must still retry
+    // within the per-attempt cap (~5s), not park the run for the server's ask.
+    server
+      .on((_req, res) => {
+        res.writeHead(429, { "content-type": "application/json", "retry-after": "7200" });
+        res.end(JSON.stringify({ error: { message: "quota exhausted" } }));
+      })
+      .on((_req, res) => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(okBody());
+      });
+    const { router, telemetry } = buildRouter(root);
+    const startedAt = Date.now();
+    const response = await router.route("worker").complete({ messages: [] });
+    const elapsed = Date.now() - startedAt;
+
+    assert.equal(response.message.content, "ok");
+    assert.equal(server.requests.length, 2, "one rate-limited attempt, one retry");
+    // The capped wait was actually APPLIED (a regression to "ignore the
+    // header" would retry in ~400ms)…
+    assert.ok(elapsed >= 4_800, `the capped Retry-After wait was honored (elapsed ${elapsed}ms)`);
+    // …and stayed bounded far, far below the server's 2-hour ask — the unit
+    // cap is only real if it holds through the actual HTTP path.
+    assert.ok(elapsed < 15_000, `no minute-scale stall (elapsed ${elapsed}ms, server asked for 7_200_000ms)`);
+    // The failure telemetry names the CAPPED wait, so an operator reading the
+    // audit trail is not told the run waited 2 hours.
+    assert.match(telemetry[0].error ?? "", /honoring Retry-After of 5000ms/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    await server.stop();
+  }
+});
+
+test("PIN: a 429 with an UNPARSEABLE Retry-After degrades to the plain linear backoff (no stall, no crash)", async () => {
+  const server = await new RawServer().start();
+  const root = tempDir();
+  try {
+    writeConfig(root, { mock: { tier: "local", baseUrl: server.url, model: "mock-model" } }, { router: "mock", worker: "mock", utility: "mock" });
+    server
+      .on((_req, res) => {
+        // Not a delta-seconds, not an HTTP-date: garbage.
+        res.writeHead(429, { "content-type": "application/json", "retry-after": "soon-ish, maybe" });
+        res.end(JSON.stringify({ error: { message: "slow down" } }));
+      })
+      .on((_req, res) => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(okBody());
+      });
+    const { router, telemetry } = buildRouter(root);
+    const startedAt = Date.now();
+    const response = await router.route("worker").complete({ messages: [] });
+    const elapsed = Date.now() - startedAt;
+
+    assert.equal(response.message.content, "ok");
+    assert.equal(server.requests.length, 2, "the garbage header is treated as absent: still retried");
+    // The wait was the LINEAR BACKOFF (~400ms): not an instant retry (which
+    // would hammer a rate-limited endpoint) and not a stall on garbage.
+    assert.ok(elapsed >= 350, `the linear backoff applied (elapsed ${elapsed}ms)`);
+    assert.ok(elapsed < 2_500, `no stall on an unparseable header (elapsed ${elapsed}ms)`);
+    assert.ok(telemetry[0].ok === false && /HTTP 429/.test(telemetry[0].error ?? ""));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    await server.stop();
+  }
+});
+
+test("PIN: a fallback chain naming the PRIMARY or duplicate ids never re-attempts them — the chain walks once and terminates", async () => {
+  const server = await new RawServer().start();
+  const root = tempDir();
+  try {
+    // The chain deliberately lists the primary FIRST and a DUPLICATE second:
+    // a naive walk would re-run the primary (or the live profile twice),
+    // doubling latency or looping. The de-duplicated walk must try exactly
+    // the primary's own retry policy + ONE attempt on worker-live.
+    writeConfig(
+      root,
+      {
+        "worker-p": { tier: "local", baseUrl: server.url, model: "p-model", timeoutMs: 5_000 },
+        "worker-live": { tier: "local", baseUrl: server.url, model: "live-model" },
+      },
+      { router: "worker-live", worker: "worker-p", utility: "worker-live" },
+      { worker: ["worker-p", "worker-live", "worker-live"] },
+    );
+    server.always((_req, res) => {
+      const model = typeof server.requests[server.requests.length - 1]?.model === "string"
+        ? (server.requests[server.requests.length - 1].model as string)
+        : "";
+      if (model === "p-model") {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "down" } }));
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(okBody("served once"));
+    });
+    const { router, telemetry } = buildRouter(root);
+    const response = await router.route("worker").complete({ messages: [] });
+
+    assert.equal(response.profileId, "worker-live");
+    assert.equal(response.message.content, "served once");
+    // The primary ran exactly its own retry policy — it was NOT re-attempted
+    // as a fallback link…
+    const primaryAttempts = server.requests.filter((request) => request.model === "p-model");
+    assert.equal(primaryAttempts.length, 3, "the primary appears in the chain but is never re-attempted through it");
+    // …and the live fallback got exactly ONE attempt: neither the duplicate
+    // chain entry nor the automatic same-purpose convention adds a second.
+    const liveAttempts = server.requests.filter((request) => request.model === "live-model");
+    assert.equal(liveAttempts.length, 1, "duplicated chain ids and the automatic convention de-duplicate");
+    assert.equal(server.requests.length, 4, "the walk terminates after one bounded pass");
+    const live = telemetry.filter((info) => info.profileId === "worker-live");
+    assert.equal(live.length, 1);
+    assert.ok(live[0].ok === true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    await server.stop();
+  }
+});
+
+test("PIN: an unkeyed profile is attempted per config semantics with NO Authorization header; a keyed profile sends Bearer", async () => {
+  const server = await new RawServer().start();
+  const root = tempDir();
+  const authorizations: Array<string | undefined> = [];
+  const previousKey = process.env.AETHER_RESILIENCE_UNKEYED_TEST;
+  try {
+    // Capture the Authorization header of every request.
+    server.always((req, res) => {
+      const raw = req.headers.authorization;
+      authorizations.push(Array.isArray(raw) ? raw[0] : raw);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(okBody());
+    });
+    // 1) No apiKeyEnv at all: auth is optional per the config contract (a
+    // local llama.cpp endpoint has no credentials). The request MUST go out
+    // without any Authorization header — never "Bearer undefined".
+    writeConfig(
+      root,
+      {
+        plain: { tier: "local", baseUrl: server.url, model: "plain-model" },
+        keyed: { tier: "local", baseUrl: server.url, model: "keyed-model", apiKeyEnv: "AETHER_RESILIENCE_UNKEYED_TEST" },
+      },
+      { router: "plain", worker: "plain", utility: "plain" },
+    );
+    const { router } = buildRouter(root);
+    const unkeyed = await router.route("worker").complete({ messages: [] });
+    assert.equal(unkeyed.profileId, "plain", "an unkeyed profile is still attempted per config semantics");
+    assert.equal(authorizations[0], undefined, "no Authorization header was fabricated for the unkeyed profile");
+
+    // 2) An apiKeyEnv that resolves: exactly `Bearer <key>` — routed through
+    // the purpose override so the keyed profile actually serves.
+    process.env.AETHER_RESILIENCE_UNKEYED_TEST = "test-secret";
+    const previousProfile = process.env.AETHER_WORKER_PROFILE;
+    try {
+      process.env.AETHER_WORKER_PROFILE = "keyed";
+      const viaOverride = await router.route("worker").complete({ messages: [] });
+      assert.equal(viaOverride.profileId, "keyed");
+      assert.equal(authorizations[authorizations.length - 1], "Bearer test-secret");
+    } finally {
+      if (previousProfile === undefined) delete process.env.AETHER_WORKER_PROFILE;
+      else process.env.AETHER_WORKER_PROFILE = previousProfile;
+    }
+    assert.equal(authorizations.filter((value) => value === undefined).length, 1, "only the keyed request carried credentials");
+  } finally {
+    if (previousKey === undefined) delete process.env.AETHER_RESILIENCE_UNKEYED_TEST;
+    else process.env.AETHER_RESILIENCE_UNKEYED_TEST = previousKey;
+    fs.rmSync(root, { recursive: true, force: true });
+    await server.stop();
+  }
+});

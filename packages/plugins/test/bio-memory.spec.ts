@@ -1084,3 +1084,107 @@ test("REGRESSION: auto-revert restores the PRIOR promoted version EXACTLY; versi
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// ---------------------------------------------------------------------------
+// B2 regression gate: a failed consolidation leaves the durable memory state
+// byte-identical to the pre-failure state, records the failure without
+// corrupting the ledger, and leaks no temp artifacts.
+// ---------------------------------------------------------------------------
+
+/** Serialized snapshot of a directory tree (sorted relPath + file contents). */
+function serializeTree(rootDir: string, skip: (rel: string) => boolean): string {
+  const entries: string[] = [];
+  const walk = (dir: string, rel: string): void => {
+    for (const entry of fs.readdirSync(dir).sort()) {
+      const relEntry = rel === "" ? entry : `${rel}/${entry}`;
+      if (skip(relEntry)) continue;
+      const abs = path.join(dir, entry);
+      const stat = fs.lstatSync(abs);
+      entries.push(stat.isDirectory() ? `${relEntry}/DIR` : `${relEntry}/FILE:${fs.readFileSync(abs, "utf8")}`);
+      if (stat.isDirectory()) walk(abs, relEntry);
+    }
+  };
+  walk(rootDir, "");
+  return entries.join("\n");
+}
+
+/** Files that are the ledger's own storage, not durable memory state. */
+const isLedgerStorage = (rel: string): boolean => rel === "ledger.db" || rel.startsWith("ledger.db-");
+
+test("PIN: a failed consolidation leaves the durable memory state byte-identical and the ledger consistent (failure recorded, nothing corrupted)", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "aether-bio-rollback-"));
+  const ledger = new SqliteLedger({
+    dbPath: path.join(root, ".aether", "ledger.db"),
+    workspaceRoot: root,
+  });
+  try {
+    // Pre-existing durable memory state: a prior skill file, a prior
+    // materialized evolution rules file, and AGENTS.md occupied by a
+    // DIRECTORY — so this cycle's heuristic append fails mid-materialization.
+    fs.mkdirSync(path.join(root, ".aether", "AGENTS.md"), { recursive: true });
+    fs.mkdirSync(path.join(root, ".aether", "skills"), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, ".aether", "skills", "preexisting.md"),
+      "---\nname: prior skill\n---\n\nan old durable heuristic\n",
+      "utf8",
+    );
+    fs.mkdirSync(path.join(root, ".aether", "evolution"), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, ".aether", "evolution", "rules.json"),
+      `${JSON.stringify(
+        { target: "compaction-heuristic", key: "bio-memory:compaction", version: 3, candidateId: "cand-old", rule: { keepHeadLines: 10, keepTailLines: 14 } },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const before = serializeTree(path.join(root, ".aether"), isLedgerStorage);
+    seedFailures(ledger, [
+      ["file_patch", "patch target not found", 1],
+      ["file_patch", "patch target not found", 1],
+    ]);
+
+    const result = await runSleepConsolidation({
+      ledger,
+      models: stubRouter("dead"),
+      workspaceRoot: root,
+      config: makeConfig(root),
+    });
+
+    // 1) The durable memory tree is BYTE-IDENTICAL to the pre-failure state:
+    //    no half-appended AGENTS.md, no partial rules.json rewrite, no skills
+    //    materialization, and no temp artifacts from the failure path (any
+    //    leaked temp file would appear as a new tree entry).
+    const after = serializeTree(path.join(root, ".aether"), isLedgerStorage);
+    assert.equal(after, before, "the failed consolidation left the durable memory state byte-identical");
+
+    // 2) The failure is recorded: the text candidate was proposed, promoted
+    //    in the registry, and REVERTED when the materialization failed —
+    //    never left promoted-but-unmaterialized.
+    const text = result.candidates.find((candidate) => candidate.key === "bio-memory:agents-md");
+    assert.ok(text, "a text candidate was proposed");
+    assert.equal(text?.status, "reverted", `status: ${text?.status}`);
+    assert.match(text?.reason ?? "", /materialization failed/);
+    assert.equal(ledger.getCandidate(text!.candidateId)?.status, "reverted");
+    assert.equal(ledger.getActiveCandidate("compaction-heuristic", "bio-memory:agents-md"), null);
+
+    // 3) The ledger is not corrupted by the failure: the hash chain verifies,
+    //    and it keeps accepting and serving events afterwards.
+    const integrity = ledger.verify();
+    assert.ok(integrity.ok, `ledger chain intact after the failed cycle: ${integrity.errors.join("; ")}`);
+    const sanity = ledger.beginSession("post-failure sanity");
+    ledger.appendEvent({
+      sessionId: sanity.sessionId,
+      kind: "error",
+      payload: { scope: "test", message: "post-failure ledger sanity" },
+    });
+    assert.equal(
+      ledger.listEvents({ sessionId: sanity.sessionId, kinds: ["error"] }).length,
+      1,
+      "the ledger still records and serves events",
+    );
+  } finally {
+    ledger.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

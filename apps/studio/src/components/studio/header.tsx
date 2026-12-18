@@ -48,7 +48,7 @@ export function Header() {
   const toggleDrawer = useStudio((state) => state.toggleDrawer);
 
   return (
-    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 bg-[#09090B] px-3">
+    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 bg-surface-1 px-3">
       <div className="flex select-none items-baseline gap-2">
         <span className="text-sm font-semibold tracking-tight text-zinc-50">AETHER</span>
         <span className="font-mono text-xs text-zinc-500 tabular-nums">{"// RUNTIME v0.1"}</span>

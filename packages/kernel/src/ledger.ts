@@ -36,7 +36,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { newEventId, newSessionId, randomId, sha256Hex } from '@aether/plugin-sdk';
 import { errorMessage } from '@aether/plugin-sdk';
-import { readProtectedFile } from './tools';
+import { readProtectedFile, requireInsideWorkspace } from './tools';
+import { redactSecrets, redactTreeSecrets } from './redact';
 import type {
   AetherEvent,
   CandidateEvaluation,
@@ -481,7 +482,10 @@ function parseJsonColumn<T>(text: string, fallback: T, context: string): T {
     return JSON.parse(text) as T;
   } catch (error) {
     console.error(
-      `[aether:ledger] corrupt JSON column ${context}: ${errorMessage(error)} (value: ${truncateForLog(text)})`,
+      // Operator log: the damaged column value is printed for diagnosis —
+      // redacted like every other operator-visible content so credential
+      // material embedded in a corrupted payload never hits stderr.
+      `[aether:ledger] corrupt JSON column ${context}: ${errorMessage(error)} (value: ${redactSecrets(truncateForLog(text))})`,
     );
     return fallback;
   }
@@ -507,11 +511,16 @@ export class SqliteLedger implements LedgerStore {
   constructor(options: SqliteLedgerOptions) {
     // A relative dbPath resolves against the WORKSPACE ROOT, never the
     // process cwd - the ledger can never silently land outside the workspace
-    // it belongs to.
+    // it belongs to. An ABSOLUTE dbPath (or a symlinked spelling) that lands
+    // outside the root fails CLOSED at construction with a typed boundary
+    // error: the ledger database and its managed keyfile are kernel-owned
+    // tenant state and must stay inside the tenant's workspace.
     this.workspaceRoot = path.resolve(options.workspaceRoot);
-    this.dbPath = path.isAbsolute(options.dbPath)
-      ? path.resolve(options.dbPath)
-      : path.resolve(this.workspaceRoot, options.dbPath);
+    this.dbPath = requireInsideWorkspace(
+      this.workspaceRoot,
+      options.dbPath,
+      'SqliteLedger: dbPath',
+    );
     fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
     const db = new Database(this.dbPath);
     db.pragma('journal_mode = WAL');
@@ -705,6 +714,13 @@ export class SqliteLedger implements LedgerStore {
     if (typeof goal !== 'string') {
       throw new Error(`ledger: beginSession goal must be a string, got ${typeof goal}`);
     }
+    // REDACTION AT INGEST: the goal is operator/user-authored free text (a
+    // task like "rotate the API key sk-... and update config") and is stored
+    // BOTH in the sessions table and the session_start payload; the redacted
+    // spelling is used for the row, the payload AND the returned record so
+    // every consumer sees one consistent value. Benign goals pass through
+    // byte-identically (the redactor's false-positive guard).
+    const safeGoal = redactSecrets(goal);
     const insertSessionAndEvent = this.db.transaction(() => {
       const sessionId = newSessionId();
       const startedAtMs = Date.now();
@@ -713,8 +729,8 @@ export class SqliteLedger implements LedgerStore {
           `INSERT INTO sessions (session_id, goal, status, started_at_ms, ended_at_ms, parent_session_id, forked_from_node_id)
            VALUES (?, ?, 'active', ?, NULL, ?, ?)`,
         )
-        .run(sessionId, goal, startedAtMs, opts?.parentSessionId ?? null, opts?.forkedFromNodeId ?? null);
-      this.appendEvent({ sessionId, kind: 'session_start', payload: { goal } });
+        .run(sessionId, safeGoal, startedAtMs, opts?.parentSessionId ?? null, opts?.forkedFromNodeId ?? null);
+      this.appendEvent({ sessionId, kind: 'session_start', payload: { goal: safeGoal } });
       return sessionId;
     });
     // Atomic: the session row and its session_start audit event are committed
@@ -838,7 +854,15 @@ export class SqliteLedger implements LedgerStore {
     }
     const eventId = newEventId();
     const timestampMs = Date.now();
-    const payloadJson = serializePayload(input.payload);
+    // REDACTION AT INGEST — the ledger's own choke point: EVERY payload,
+    // whatever its origin (kernel tool events, session goals, hook
+    // verification objects, governed-evolution or skill-mutation events from
+    // other layers), is redacted BEFORE `serializePayload` and thus before the
+    // chain-entry hash is computed over the canonicalized event bytes — the
+    // chain verifies over the redacted content, and the events table (and its
+    // WAL) never store the secret. String payloads and every string value of
+    // object payloads are covered; benign payloads are byte-identical.
+    const payloadJson = serializePayload(redactTreeSecrets(input.payload) as EventInput['payload']);
     const event: AetherEvent = {
       eventId,
       sessionId: input.sessionId,
@@ -926,6 +950,12 @@ export class SqliteLedger implements LedgerStore {
   // --- provenance ------------------------------------------------------------
 
   upsertProvenanceNode(node: ProvenanceNodeRecord): void {
+    // Same at-rest posture as the event chain: the `what` narrative and the
+    // which/how/why/when JSON columns are persisted verbatim into the db —
+    // credential material that rode along a tool result would otherwise sit
+    // unredacted OUTSIDE the hashed chain the ingest redactor covers. The
+    // narrative strings and the whole JSON trees are redacted before the
+    // INSERT, deterministically (INSERT OR REPLACE idempotence preserved).
     this.db
       .prepare(
         `INSERT OR REPLACE INTO provenance_nodes
@@ -938,11 +968,11 @@ export class SqliteLedger implements LedgerStore {
         node.stepLabel,
         node.stepIndex,
         node.parentNodeId ?? null,
-        node.what,
-        serializeObject(node.which),
-        serializeObject(node.how),
-        serializeObject(node.why),
-        serializeObject(node.when),
+        redactSecrets(node.what),
+        serializeObject(redactTreeSecrets(node.which)),
+        serializeObject(redactTreeSecrets(node.how)),
+        serializeObject(redactTreeSecrets(node.why)),
+        serializeObject(redactTreeSecrets(node.when)),
         node.status,
         node.createdAtMs,
       );
@@ -1016,11 +1046,15 @@ export class SqliteLedger implements LedgerStore {
   // --- snapshots -------------------------------------------------------------
 
   recordSnapshot(record: { sha: string; label: string; sessionId?: string; filesChanged: number }): void {
+    // REDACTION AT INGEST (mirror column): the label is caller-supplied text
+    // stored outside the events table too — the snapshots row gets the same
+    // redacted spelling the (already-redacted) event payload will carry.
+    const safeLabel = redactSecrets(record.label);
     this.db
       .prepare(
         'INSERT OR REPLACE INTO snapshots (snapshot_sha, created_ms, session_id, label, files_changed) VALUES (?, ?, ?, ?, ?)',
       )
-      .run(record.sha, Date.now(), record.sessionId ?? null, record.label, record.filesChanged);
+      .run(record.sha, Date.now(), record.sessionId ?? null, safeLabel, record.filesChanged);
   }
 
   listSnapshots(limit?: number): SnapshotRecord[] {
@@ -1060,7 +1094,7 @@ export class SqliteLedger implements LedgerStore {
     const recordMutationAndEvent = this.db.transaction(() => {
       this.db
         .prepare('INSERT INTO skill_mutations (created_ms, source, path, summary) VALUES (?, ?, ?, ?)')
-        .run(mutation.createdMs, mutation.source, mutation.path, mutation.summary);
+        .run(mutation.createdMs, mutation.source, mutation.path, redactSecrets(mutation.summary));
       this.appendEvent({
         sessionId: SKILL_SESSION,
         kind: 'skill_mutation',
@@ -1091,7 +1125,9 @@ export class SqliteLedger implements LedgerStore {
     // Atomic: the registry row and its `evolution` audit event commit together.
     const insertCandidateAndEvent = this.db.transaction(() => {
       const createdMs = Date.now();
-      const payloadJson = serializeObject(input.payload);
+      // Candidate payloads are model-authored JSON persisted into a dedicated
+      // column OUTSIDE the event chain — same at-rest redaction posture.
+      const payloadJson = serializeObject(redactTreeSecrets(input.payload));
       this.db
         .prepare(
           `INSERT INTO evolution_candidates
@@ -1179,7 +1215,12 @@ export class SqliteLedger implements LedgerStore {
         .prepare(
           'UPDATE evolution_candidates SET status = ?, evaluation_json = COALESCE(?, evaluation_json), decided_ms = ? WHERE candidate_id = ?',
         )
-        .run(status, evaluation === undefined ? null : serializeObject(evaluation), Date.now(), candidateId);
+        .run(
+          status,
+          evaluation === undefined ? null : serializeObject(redactTreeSecrets(evaluation)),
+          Date.now(),
+          candidateId,
+        );
       this.appendEvent({
         sessionId: EVOLUTION_SESSION,
         kind: 'evolution',

@@ -27,7 +27,7 @@ function InspectorTab({
       className={cn(
         "-mb-px border-b-2 px-px py-2 text-[11px] font-medium tracking-tight",
         "transition-[color,border-color] duration-[120ms] ease-out",
-        "focus:outline-none focus-visible:text-zinc-100 focus-visible:ring-1 focus-visible:ring-sky-400/50",
+        "focus:outline-none focus-visible:text-zinc-100 focus-visible:ring-2 focus-visible:ring-sky-400",
         active ? "border-sky-400 text-zinc-100" : "border-transparent text-zinc-500 hover:text-zinc-300",
       )}
     >
@@ -302,14 +302,14 @@ export function Inspector({ graph, node }: { graph: WHGraph; node: WHNode | unde
               }}
               placeholder={`Corrective constraint injected at ${node.label} — the runtime rewinds here, re-plans and re-runs…`}
               spellCheck={false}
-              className="resize-none rounded border border-zinc-800 bg-[#111113] p-2 font-mono text-xs leading-5 text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-sky-400"
+              className="resize-none rounded border border-zinc-800 bg-surface-2 p-2 font-mono text-xs leading-5 text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-sky-400"
             />
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 disabled={running || forkWorking || forkText.trim().length === 0}
                 onClick={() => void startFork()}
-                className="rounded border border-sky-400/40 px-2.5 py-1.5 text-[11px] font-medium text-sky-400 transition-[background-color,opacity] duration-[120ms] ease-out hover:bg-sky-500/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60 disabled:opacity-40"
+                className="rounded border border-sky-400/40 px-2.5 py-1.5 text-[11px] font-medium text-sky-400 transition-[background-color,opacity] duration-[120ms] ease-out hover:bg-sky-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-40"
               >
                 LAUNCH FORK
               </button>
@@ -317,7 +317,7 @@ export function Inspector({ graph, node }: { graph: WHGraph; node: WHNode | unde
                 type="button"
                 disabled={running || forkWorking}
                 onClick={() => setForkOpen(false)}
-                className="rounded border border-zinc-700 px-2.5 py-1.5 text-[11px] font-medium text-zinc-400 transition-[background-color,opacity] duration-[120ms] ease-out hover:bg-zinc-800/60 focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500 disabled:opacity-40"
+                className="rounded border border-zinc-700 px-2.5 py-1.5 text-[11px] font-medium text-zinc-400 transition-[background-color,opacity] duration-[120ms] ease-out hover:bg-zinc-800/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-40"
               >
                 CANCEL
               </button>
@@ -331,7 +331,7 @@ export function Inspector({ graph, node }: { graph: WHGraph; node: WHNode | unde
               disabled={isLastNode || rewindWorking || running}
               onClick={() => void rewindTo(node.id)}
               title={isLastNode ? "The last step has nothing after it to rewind" : undefined}
-              className="rounded border border-rose-500/40 px-2.5 py-1.5 text-[11px] font-medium text-rose-400 transition-[background-color,opacity] duration-[120ms] ease-out hover:bg-rose-500/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-rose-400/60 disabled:opacity-40"
+              className="rounded border border-rose-500/40 px-2.5 py-1.5 text-[11px] font-medium text-rose-400 transition-[background-color,opacity] duration-[120ms] ease-out hover:bg-rose-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-40"
             >
               REWIND TO HERE
             </button>
@@ -339,7 +339,7 @@ export function Inspector({ graph, node }: { graph: WHGraph; node: WHNode | unde
               type="button"
               disabled={rewindWorking || running}
               onClick={() => setForkOpen(true)}
-              className="rounded border border-sky-400/40 px-2.5 py-1.5 text-[11px] font-medium text-sky-400 transition-[background-color,opacity] duration-[120ms] ease-out hover:bg-sky-500/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60 disabled:opacity-40"
+              className="rounded border border-sky-400/40 px-2.5 py-1.5 text-[11px] font-medium text-sky-400 transition-[background-color,opacity] duration-[120ms] ease-out hover:bg-sky-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-40"
             >
               FORK WITH OVERRIDE
             </button>

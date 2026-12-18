@@ -21,6 +21,7 @@
 import * as path from 'node:path';
 import { MUTATING_TOOLS, UNTRUSTED_ARG_SOURCES, isReservedPath } from '@aether/plugin-sdk';
 import type { ArgSource, EffectPolicy, ToolCallRequest } from '@aether/plugin-sdk';
+import { AETHER_PATH_ESCAPE, AETHER_PATH_INVALID, AETHER_PATH_RESERVED } from './errors';
 
 /** Built-in tools whose `args.path` names a workspace file. */
 const FILE_TOOLS: ReadonlySet<string> = new Set(['file_read', 'file_write', 'file_patch', 'file_delete']);
@@ -34,6 +35,15 @@ export interface GateDecision {
   /** Precise denial reason; present exactly when `allowed` is false. */
   reason?: string;
   /**
+   * Stable `AETHER_*` boundary code (additive) for the containment-class
+   * denials - path escape, reserved target, invalid path - so the kernel can
+   * carry a machine-readable code on the blocked result and the persisted
+   * `tool_blocked` event exactly like the tool layer's thrown
+   * KernelBoundaryErrors. Absent for policy-only denials (write budgets,
+   * blocked patterns, URL hosts, command allow-list, trust lineage).
+   */
+  code?: string;
+  /**
    * Trust-boundary crossings observed while allowing the call, e.g.
    * `untrusted:external_web -> shell_exec`. Present (non-empty) only when
    * the policy is `flag` and an untrusted source drove a high-impact tool.
@@ -43,8 +53,8 @@ export interface GateDecision {
   trustFlags?: string[];
 }
 
-function deny(reason: string): GateDecision {
-  return { allowed: false, reason };
+function deny(reason: string, code?: string): GateDecision {
+  return code === undefined ? { allowed: false, reason } : { allowed: false, reason, code };
 }
 
 function allow(): GateDecision {
@@ -204,14 +214,14 @@ export class EffectGate {
 
   private checkFilePath(tool: string, rawPath: unknown): GateDecision {
     if (typeof rawPath !== 'string' || rawPath.length === 0) {
-      return deny(`${tool}: "path" must be a non-empty string`);
+      return deny(`${tool}: "path" must be a non-empty string`, AETHER_PATH_INVALID);
     }
     const resolved = path.resolve(this.workspaceRoot, rawPath);
     if (resolved !== this.workspaceRoot && !resolved.startsWith(this.workspaceRoot + path.sep)) {
-      return deny(`${tool}: path escapes workspace root: ${rawPath}`);
+      return deny(`${tool}: path escapes workspace root: ${rawPath}`, AETHER_PATH_ESCAPE);
     }
     if (isReservedPath(rawPath)) {
-      return deny(`${tool}: reserved path rejected: ${rawPath}`);
+      return deny(`${tool}: reserved path rejected: ${rawPath}`, AETHER_PATH_RESERVED);
     }
     const relPath = this.relativePosix(resolved);
     for (const pattern of this.blockedPatterns) {
@@ -287,7 +297,7 @@ export class EffectGate {
       }
       const resolvedCwd = path.resolve(this.workspaceRoot, cwd);
       if (resolvedCwd !== this.workspaceRoot && !resolvedCwd.startsWith(this.workspaceRoot + path.sep)) {
-        return deny(`shell_exec: cwd escapes workspace root: ${cwd}`);
+        return deny(`shell_exec: cwd escapes workspace root: ${cwd}`, AETHER_PATH_ESCAPE);
       }
     }
     const timeoutMs = args.timeoutMs;

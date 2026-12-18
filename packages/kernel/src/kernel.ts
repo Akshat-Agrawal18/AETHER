@@ -40,6 +40,8 @@ import type { GateDecision } from './effect-gate';
 import { SqliteLedger } from './ledger';
 import type { LedgerIntegrityReport } from './ledger';
 import { GitSnapshotStore } from './snapshots';
+import { boundaryCodeOf } from './errors';
+import { redactMetaSecrets, redactSecrets, redactTreeSecrets } from './redact';
 import { KERNEL_TOOLS } from './tools';
 import type { KernelToolContext } from './tools';
 
@@ -369,7 +371,15 @@ export class Kernel implements ToolExecutor {
     }
     if (!gateDecision.allowed) {
       this.gateStats.denied += 1;
-      return this.recordBlocked(tool, args, sessionId, req.parentTaskId, gateDecision.reason ?? 'blocked by effect gate');
+      return this.recordBlocked(
+        tool,
+        args,
+        sessionId,
+        req.parentTaskId,
+        gateDecision.reason ?? 'blocked by effect gate',
+        undefined,
+        gateDecision.code,
+      );
     }
     const trustFlags = gateDecision.trustFlags ?? [];
     this.gateStats.allowed += 1;
@@ -434,6 +444,15 @@ export class Kernel implements ToolExecutor {
 
     // 4) Execute the tool. Non-zero exits are results, not exceptions; only
     //    unexpected errors surface as failed results plus `error` events.
+    //    REDACTION AT INGEST (before any hashing or ledger append): tool
+    //    outputs, thrown-error messages, outcome metadata AND THE TOOL ARGS
+    //    can carry credential material (a command echoing request headers, an
+    //    API client error quoting ?api_key=..., a spawned process printing its
+    //    environment, a shell argv embedding a key); the ledger must never
+    //    persist any of it. The redacted strings flow into the result hash,
+    //    the tool_call payload, the argsJson audit record, the error event AND
+    //    the returned result identically, so the chain hash and every
+    //    consumer see one consistent (secret-free) value.
     let ok = false;
     let exitCode = 0;
     let output = '';
@@ -442,21 +461,27 @@ export class Kernel implements ToolExecutor {
     if (!handler) {
       ok = false;
       exitCode = 1;
-      output = `unknown tool: ${tool}`;
+      output = redactSecrets(`unknown tool: ${tool}`);
       await this.appendToolError(sessionId, req.parentTaskId, tool, output);
     } else {
       try {
         const outcome = await handler(args, this.toolContext);
         ok = outcome.ok;
         exitCode = outcome.exitCode;
-        output = outcome.output;
-        meta = outcome.meta;
+        output = redactSecrets(outcome.output);
+        meta = redactMetaSecrets(outcome.meta) as Record<string, unknown> | undefined;
       } catch (error) {
-        const message = errorMessage(error);
+        // A thrown tool error carries a stable boundary `code` when it is a
+        // KernelBoundaryError (path containment, file guards); the code is
+        // surfaced additively on the failed outcome (`meta.code`) and on the
+        // persisted error event (`payload.code`) for enterprise consumers.
+        const message = redactSecrets(errorMessage(error));
+        const code = boundaryCodeOf(error);
         ok = false;
         exitCode = 1;
         output = message;
-        await this.appendToolError(sessionId, req.parentTaskId, tool, message);
+        if (code !== undefined) meta = { code };
+        await this.appendToolError(sessionId, req.parentTaskId, tool, message, code);
       }
     }
 
@@ -486,9 +511,13 @@ export class Kernel implements ToolExecutor {
     }
     let auditWriteFailed = false;
     let event: AetherEvent | undefined;
-    // Audit-storage cap: oversized argument blobs are elided to a bounded,
-    // still-valid JSON object (the executed effect is never altered).
-    const bounded = boundedArgsJson(args, this.argsJsonMaxBytes);
+    // Audit-storage cap + REDACTION (the args channel): oversized argument
+    // blobs are elided to a bounded, still-valid JSON object (the executed
+    // effect is never altered), and the arguments are redacted BEFORE their
+    // argsJson serialization — a shell argv or a file content embedding
+    // credential material never enters the audit record at all. Benign
+    // argument trees serialize byte-identically (no false positives).
+    const bounded = boundedArgsJson(redactTreeSecrets(args) as Record<string, unknown>, this.argsJsonMaxBytes);
     if (bounded.truncated) {
       payload.argsTruncated = true;
       payload.argsOriginalBytes = bounded.originalBytes;
@@ -508,8 +537,9 @@ export class Kernel implements ToolExecutor {
       });
     } catch (error) {
       auditWriteFailed = true;
-      console.error('[aether:kernel] tool_call audit write failed:', errorMessage(error));
-      await this.appendToolError(sessionId, req.parentTaskId, tool, `tool_call audit write failed: ${errorMessage(error)}`);
+      const detail = redactSecrets(errorMessage(error));
+      console.error('[aether:kernel] tool_call audit write failed:', detail);
+      await this.appendToolError(sessionId, req.parentTaskId, tool, `tool_call audit write failed: ${detail}`);
     }
 
     // 7) Zero-token observation fan-out; hook errors never break execution.
@@ -571,14 +601,25 @@ export class Kernel implements ToolExecutor {
     args: Record<string, unknown>,
     sessionId: string,
     parentTaskId: TaskId | undefined,
-    reason: string,
+    rawReason: string,
     verification?: VerificationOutcome,
+    code?: string,
   ): Promise<ToolCallResult> {
+    // Gate denials can echo attacker-controlled text (paths, URLs with
+    // ?api_key=..., argv); redaction at ingest keeps the denial reason out
+    // of the ledger and the operator log while the denial itself (exit code,
+    // blocked result) is unchanged. The optional stable boundary `code`
+    // (additive) rides the persisted tool_blocked event and the blocked
+    // result's meta for machine-readable branching.
+    const reason = redactSecrets(rawReason);
     const payload: Record<string, unknown> = { reason };
     if (verification !== undefined) payload.verification = verification;
-    // Audit-storage cap applies to denials too: a blocked call with a huge
-    // argument payload must not be amplified into the ledger either.
-    const bounded = boundedArgsJson(args, this.argsJsonMaxBytes);
+    if (code !== undefined) payload.code = code;
+    // Audit-storage cap + REDACTION applies to denials too: a blocked call with
+    // a huge (or secret-bearing) argument payload must not be amplified into
+    // the ledger either — the arguments are redacted before their argsJson
+    // serialization, exactly like the tool_call path.
+    const bounded = boundedArgsJson(redactTreeSecrets(args) as Record<string, unknown>, this.argsJsonMaxBytes);
     if (bounded.truncated) {
       payload.argsTruncated = true;
       payload.argsOriginalBytes = bounded.originalBytes;
@@ -598,7 +639,7 @@ export class Kernel implements ToolExecutor {
     } catch (error) {
       // The ledger itself is failing: report loudly instead of replacing the
       // gate's denial with an audit-write exception.
-      console.error('[aether:kernel] tool_blocked audit write failed:', errorMessage(error));
+      console.error('[aether:kernel] tool_blocked audit write failed:', redactSecrets(errorMessage(error)));
     }
     if (event !== undefined) await this.notify(event);
     const blockedResult: ToolCallResult = {
@@ -608,15 +649,25 @@ export class Kernel implements ToolExecutor {
       resultHash: sha256Hex(`${tool}\n1\n${reason}`),
       blocked: verification !== undefined ? { reason, verification } : { reason },
     };
-    if (bounded.truncated) blockedResult.meta = { argsTruncated: true };
+    const resultMeta: Record<string, unknown> = {};
+    if (code !== undefined) resultMeta.code = code;
+    if (bounded.truncated) resultMeta.argsTruncated = true;
+    if (Object.keys(resultMeta).length > 0) blockedResult.meta = resultMeta;
     return blockedResult;
   }
 
+  /**
+   * Persists a tool failure as an `error` event. The message is REDACTED at
+   * ingest (a thrown tool error can embed credential material) and the
+   * optional stable boundary `code` (additive `payload.code`) lets
+   * enterprise consumers branch on the failure class.
+   */
   private async appendToolError(
     sessionId: string,
     parentTaskId: TaskId | undefined,
     tool: ToolName,
     message: string,
+    code?: string,
   ): Promise<void> {
     let event: AetherEvent | undefined;
     try {
@@ -625,12 +676,16 @@ export class Kernel implements ToolExecutor {
         parentTaskId,
         kind: 'error',
         toolName: tool,
-        payload: { scope: `tool:${tool}`, message },
+        payload: {
+          scope: `tool:${tool}`,
+          message,
+          ...(code !== undefined ? { code } : {}),
+        },
       });
     } catch (error) {
       // The ledger itself is failing: never let an audit-write failure mask
       // the tool failure it is describing.
-      console.error('[aether:kernel] error audit write failed:', errorMessage(error));
+      console.error('[aether:kernel] error audit write failed:', redactSecrets(errorMessage(error)));
       return;
     }
     await this.notify(event);
@@ -642,7 +697,7 @@ export class Kernel implements ToolExecutor {
     try {
       await onEvent(event);
     } catch (error) {
-      console.error('[aether:kernel] onEvent hook error:', errorMessage(error));
+      console.error('[aether:kernel] onEvent hook error:', redactSecrets(errorMessage(error)));
     }
   }
 }

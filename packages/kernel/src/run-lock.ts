@@ -76,13 +76,25 @@ import * as path from 'node:path';
 
 import { readProtectedFile } from './tools';
 import type { FileIdentity } from './tools';
+import { AETHER_LOCK_CORRUPT, AETHER_LOCK_HELD, AETHER_LOCK_STALE } from './errors';
 
-/** Result of an acquire attempt. `release()` is safe to call when not held. */
+/**
+ * Result of an acquire attempt. `release()` is safe to call when not held.
+ *
+ * `code` (additive, present only when `held` is `false`) names WHY the
+ * acquire failed, so enterprise consumers can branch without scraping the
+ * handle fields: `AETHER_LOCK_HELD` - a live foreign holder holds the lock
+ * (`holderPid` names it); `AETHER_LOCK_CORRUPT` - the lock path carries
+ * unreadable/corrupt content still inside its grace window; `AETHER_LOCK_STALE`
+ * - the steal budget was exhausted by pathological churn with no live holder.
+ */
 export interface RunLockHandle {
   /** `true` when this process holds the lock after the call. */
   readonly held: boolean;
   /** Pid of the live foreign holder when `held` is `false`. */
   readonly holderPid?: number;
+  /** Stable `AETHER_LOCK_*` failure code; present only when `held` is `false`. */
+  readonly code?: string;
   /** Absolute path of the lock file (never inside the ledger). */
   readonly lockPath: string;
   /** Releases the lock (idempotent, reentrant-aware; no-op when not held). */
@@ -604,6 +616,7 @@ export function acquireRunLock(aetherDir: string, options: RunLockOptions = {}):
       return {
         held: false,
         ...(lastHolderPid !== undefined ? { holderPid: lastHolderPid } : {}),
+        code: lastHolderPid !== undefined ? AETHER_LOCK_HELD : AETHER_LOCK_CORRUPT,
         lockPath,
         release: () => undefined,
       };
@@ -614,6 +627,10 @@ export function acquireRunLock(aetherDir: string, options: RunLockOptions = {}):
   return {
     held: false,
     ...(lastHolderPid !== undefined ? { holderPid: lastHolderPid } : {}),
+    // The steal budget was exhausted by pathological churn: an observed live
+    // holder is still reported as HELD (honestly); otherwise the lock kept
+    // changing hands with no live holder - STALE.
+    code: lastHolderPid !== undefined ? AETHER_LOCK_HELD : AETHER_LOCK_STALE,
     lockPath,
     release: () => undefined,
   };

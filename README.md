@@ -86,8 +86,10 @@ llama-server -m <model.gguf> --port 8080
 ```
 
 Default local profiles: `qwen2.5-0.5b` (router + utility) and `gemma-4-E4B-it`
-(worker) — log summarization and ontology enrichment always route to the local
-utility tier so observability burns no paid tokens.
+(worker) — log summarization and ontology enrichment route to the local utility
+tier under the shipped defaults, so observability burns no paid tokens unless the
+local utility endpoint is unreachable (the router's cross-tier fallback then
+escalates) or the utility default is switched to a `*-remote` profile.
 
 **Remote tier (frontier endpoints):**
 
@@ -302,7 +304,9 @@ a temp workspace and exercises every HTTP route the UI depends on — health
 sessions, models (with live loopback reachability verdicts), workspace tree,
 SSE runs, provenance compilation, rewind, fork, deliverable preview —
 including traversal, encoded-path, reserved-area, symlink-escape and
-symlink-into-reserved-area attempts
+symlink-into-reserved-area attempts (directory and file-shaped links alike),
+plus double-URL-encoded (`%252F`, `%252e`), backslash-separator, mid-path
+`..%2f` and absolute-path spellings
 against `/api/preview`, plus the execution boundaries: single-flight runs
 (409 while a run is in flight), pre-flight fork validation (404), the 4 MiB
 text-preview cap (413) and the 2,000-entry workspace tree cap.

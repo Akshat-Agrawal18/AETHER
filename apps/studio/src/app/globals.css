@@ -21,6 +21,10 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-3: var(--surface-3);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -31,6 +35,14 @@
  * Dark-only studio palette. Hard-coded: the app has no light theme and no
  * theme toggle. Surfaces are zinc; accents are strictly emerald / amber /
  * rose / sky as defined by the studio design system.
+ *
+ * ELEVATION RAMP — one place defines the stepped zinc surfaces every pane
+ * uses (bg-surface-1 .. bg-surface-3, bg-surface-hover). Components never
+ * repeat hex literals; the steps alias the classic tokens below:
+ *   surface-1  #09090b  page background (deepest)
+ *   surface-2  #111113  cards, inputs, dialogs (--card)
+ *   surface-hover #141416 the hover step between card and raised
+ *   surface-3  #18181b  raised / selected surfaces (--secondary)
  */
 :root {
   --radius: 4px;
@@ -52,6 +64,11 @@
   --border: #27272a;
   --input: #27272a;
   --ring: #38bdf8;
+
+  --surface-1: #09090b;
+  --surface-2: #111113;
+  --surface-hover: #141416;
+  --surface-3: #18181b;
 }
 
 @layer base {
@@ -69,7 +86,7 @@
 /* Thin studio scrollbars: zinc-800 thumb, transparent track. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #27272a transparent;
+  scrollbar-color: var(--border) transparent;
 }
 ::-webkit-scrollbar {
   width: 8px;
@@ -79,6 +96,6 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: var(--border);
   border-radius: 4px;
 }

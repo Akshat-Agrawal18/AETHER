@@ -7,13 +7,14 @@
  * Builds a clean, REPRODUCIBLE zip of the repository:
  *
  *   - repository files live at the ZIP ROOT (package.json, packages/, apps/,
- *     test/, scripts/, README.md, ENGINEERING-REPORT-V4.md, models.config.json,
+ *     test/, scripts/, README.md, ENGINEERING-REPORT-*.md, models.config.json,
  *     tsconfig.base.json, bun.lock, .gitignore) — NO wrapping folder like
  *     `aether-v3/` around them;
  *   - build artifacts and local state are EXCLUDED: node_modules, dist, .next,
  *     .aether, workspace contents (the mount-point .gitkeep survives),
- *     *.tsbuildinfo, db, logs, .zscripts, skills, coverage, .env files and the
- *     other sandbox/local artifacts the repo's .gitignore already keeps out.
+ *     *.tsbuildinfo, db, logs, .zscripts, skills, coverage, .env files, key
+ *     material (*.pem), OS droppings (.DS_Store) and the other sandbox/local
+ *     artifacts the repo's .gitignore already keeps out.
  *
  * Zero dependencies: the zip writer below is pure Node stdlib (a fixed-date
  * STORE-format zip — no compression needed for a source tree, fully
@@ -63,6 +64,10 @@ const EXCLUDED_DIR_NAMES = new Set([
   "tests",
   "examples",
   "mini-services",
+  // Editor/IDE state: not in the repo's .gitignore, but a distribution zip
+  // must never carry a partner's local editor droppings either.
+  ".idea",
+  ".vscode",
 ]);
 
 /** Top-level entries (files or dirs, by name) never packed. */

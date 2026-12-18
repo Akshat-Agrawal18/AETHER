@@ -357,20 +357,6 @@ export function nodeStatusTextClass(status: NodeStatus): string {
   }
 }
 
-export function nodeStatusFill(status: NodeStatus): string {
-  switch (status) {
-    case "committed":
-      return "#10B981";
-    case "simulated":
-      return "#F59E0B";
-    case "reverted":
-    case "failed":
-      return "#F43F5E";
-    default:
-      return "#71717A";
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Model status colors
 // ---------------------------------------------------------------------------
