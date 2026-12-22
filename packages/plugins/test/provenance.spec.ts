@@ -650,3 +650,22 @@ test("REGRESSION: the rewind event is recorded before the session relabel", asyn
     setup.dispose();
   }
 });
+
+test("REGRESSION: a blocked call does not leave the step before it open", async () => {
+  const setup = makeSetup() as SetupWithService;
+  try {
+    const session = setup.ledger.beginSession("goal");
+    const write = (file: string) =>
+      setup.kernel.execute({ tool: "file_write", args: { path: file, content: "x\n" }, sessionId: session.sessionId });
+    await write("a.txt");
+    await write("../escape.txt");
+    await write("b.txt");
+    setup.kernel.snapshots.snapshot("session:completed", session.sessionId);
+
+    await setup.service.rewind(session.sessionId, "step_01");
+    assert.equal(fs.existsSync(path.join(setup.workspaceRoot, "a.txt")), true, "step_01's own effect survives");
+    assert.equal(fs.existsSync(path.join(setup.workspaceRoot, "b.txt")), false);
+  } finally {
+    setup.dispose();
+  }
+});

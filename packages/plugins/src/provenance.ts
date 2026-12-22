@@ -113,13 +113,11 @@ function captureEvent(
   }
   if (event.kind === 'snapshot') {
     const nodes = ledger.listProvenanceNodes(event.sessionId);
-    for (let i = nodes.length - 1; i >= 0; i--) {
-      if (nodes[i].when.completed === undefined) {
-        ledger.upsertProvenanceNode({
-          ...nodes[i],
-          when: { ...nodes[i].when, completed: event.snapshotSha ?? '' },
-        });
-        return;
+    // Every open node: a blocked call takes no snapshot of its own, so closing
+    // only the newest would leave the step before it pointing at its pre-state.
+    for (const node of nodes) {
+      if (node.when.completed === undefined) {
+        ledger.upsertProvenanceNode({ ...node, when: { ...node.when, completed: event.snapshotSha ?? '' } });
       }
     }
   }

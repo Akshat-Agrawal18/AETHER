@@ -69,9 +69,14 @@ export function fmtClock(ts: number): string {
   return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
 }
 
+/** Drops terminal control bytes: model and tool text must not drive the terminal. */
+function printable(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
+}
+
 /** Truncates to `max` characters with an ellipsis. */
 export function truncate(text: string, max: number): string {
-  const clean = text.replace(/\s+/g, " ").trim();
+  const clean = printable(text.replace(/\s+/g, " ")).trim();
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
@@ -302,5 +307,5 @@ export function printEventLine(
   write: (line: string) => void = (line) => process.stdout.write(`${line}\n`),
 ): void {
   const line = renderEventLine(event);
-  write(`${color("zinc", line.time)}  ${color(line.tone, line.text)}`);
+  write(`${color("zinc", line.time)}  ${color(line.tone, printable(line.text))}`);
 }

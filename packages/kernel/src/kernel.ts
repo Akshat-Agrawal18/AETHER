@@ -457,7 +457,8 @@ export class Kernel implements ToolExecutor {
     let exitCode = 0;
     let output = '';
     let meta: Record<string, unknown> | undefined;
-    const handler = KERNEL_TOOLS[tool];
+    // Own keys only: `constructor`/`toString` must never resolve to a handler.
+    const handler = Object.hasOwn(KERNEL_TOOLS, tool) ? KERNEL_TOOLS[tool] : undefined;
     if (!handler) {
       ok = false;
       exitCode = 1;

@@ -81,13 +81,13 @@ export function createProgram(): Command {
     .action(
       async (
         goal: string,
-        options: { workspace?: string; maxSteps?: number; disableWorldSim: boolean; json: boolean },
+        options: { workspace?: string; maxSteps?: number; disableWorldsim: boolean; json: boolean },
       ) => {
         process.exitCode = await runRun({
           workspace: workspaceOf(options),
           goal,
           maxSteps: options.maxSteps,
-          disableWorldSim: options.disableWorldSim,
+          disableWorldSim: options.disableWorldsim,
           json: options.json,
         });
       },

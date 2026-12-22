@@ -325,7 +325,10 @@ export function resolveToolPath(workspaceRoot: string, relPath: string): Resolve
     }
     const resolved = tail.length === 0 ? real : path.join(real, ...tail);
     const rel = relativePosix(realRoot, resolved);
-    if (isReservedPath(rel)) {
+    // The JS realpath keeps the CALLER's spelling on case-insensitive volumes
+    // (8.3 `GIT~1`, `AETHER~1`); the native one returns the on-disk name.
+    const onDisk = relativePosix(fs.realpathSync.native(realRoot), fs.realpathSync.native(real));
+    if (isReservedPath(rel) || isReservedPath(onDisk)) {
       throw new KernelBoundaryError(
         AETHER_PATH_RESERVED,
         `reserved path rejected: ${relPath} (resolves to ${rel})`,

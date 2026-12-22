@@ -537,33 +537,7 @@ function resolveEndpoint(config: ModelsConfig, purpose: ModelPurpose): ResolvedE
         ` — available profiles: ${available.length > 0 ? available.join(', ') : '(none)'}`,
     );
   }
-  let baseUrl = profile.baseUrl ?? (profile.baseUrlEnv ? process.env[profile.baseUrlEnv] : undefined);
-  let apiKey = profile.apiKeyEnv ? process.env[profile.apiKeyEnv] : undefined;
-  if (profile.tier === 'remote') {
-    const overrideUrl = process.env.AETHER_BASE_URL;
-    if (overrideUrl && overrideUrl.trim().length > 0) baseUrl = overrideUrl;
-    const overrideKey = process.env.AETHER_API_KEY;
-    if (overrideKey && overrideKey.trim().length > 0) apiKey = overrideKey;
-  }
-  if (!baseUrl) {
-    throw new Error(
-      `model profile "${profileId}" resolves no base URL — set "baseUrl" or the env var named by "baseUrlEnv"` +
-        (profile.tier === 'remote' ? ' (or AETHER_BASE_URL)' : ''),
-    );
-  }
-  return {
-    profileId,
-    purpose,
-    tier: profile.tier,
-    baseUrl,
-    apiKey,
-    model: profile.model,
-    timeoutMs: profile.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
-    maxTokens: profile.maxTokens,
-    retry: resolveRetryPolicy(profile),
-    ...(profile.inputUsdPerMTokens !== undefined ? { inputUsdPerMTokens: profile.inputUsdPerMTokens } : {}),
-    ...(profile.outputUsdPerMTokens !== undefined ? { outputUsdPerMTokens: profile.outputUsdPerMTokens } : {}),
-  };
+  return resolveEndpointForProfile(config, purpose, profileId);
 }
 
 // ---------------------------------------------------------------------------
@@ -1251,7 +1225,10 @@ function resolveEndpointForProfile(
     if (overrideKey && overrideKey.trim().length > 0) apiKey = overrideKey;
   }
   if (!baseUrl) {
-    throw new Error(`model profile "${profileId}" resolves no base URL`);
+    throw new Error(
+      `model profile "${profileId}" resolves no base URL — set "baseUrl" or the env var named by "baseUrlEnv"` +
+        (profile.tier === 'remote' ? ' (or AETHER_BASE_URL)' : ''),
+    );
   }
   return {
     profileId,

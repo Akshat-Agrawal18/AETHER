@@ -176,3 +176,11 @@ test("findDuplicateJsonKey: invalid JSON is not this scanner's error", () => {
   assert.equal(findDuplicateJsonKey('not json at all'), undefined);
   assert.equal(findDuplicateJsonKey('{"a":1,}'), undefined);
 });
+
+test("isReservedPath: case and NTFS spellings of reserved areas are reserved", () => {
+  for (const spelling of [".GIT/config", ".AeTher/aether.config.json", "sub/.git./x", ".git::$INDEX_ALLOCATION/config"]) {
+    assert.equal(isReservedPath(spelling), true, spelling);
+  }
+  assert.equal(isReservedPath(".github/ci.yml"), false);
+  assert.equal(isReservedPath(".gitignore"), false);
+});

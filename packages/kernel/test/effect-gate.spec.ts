@@ -296,3 +296,9 @@ test("file_patch find/replace payloads are bounded by maxFileWriteBytes (no budg
     allowed: true,
   });
 });
+
+test("blocked patterns ignore case on case-insensitive platforms", () => {
+  const gate = makeGate({ blockedPathPatterns: ["\\.env$"] });
+  const insensitive = process.platform === "win32" || process.platform === "darwin";
+  assert.equal(gate.checkTool(call("file_read", { path: ".ENV" })).allowed, !insensitive);
+});

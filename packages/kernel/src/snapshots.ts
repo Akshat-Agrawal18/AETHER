@@ -185,12 +185,7 @@ export class GitSnapshotStore implements SnapshotStore {
     this.run(['config', 'core.autocrlf', 'false']);
     this.writeExcludeFile();
     this.run(['add', '-A']);
-    const hasPendingChanges = this.run(['status', '--porcelain']).trim().length > 0;
-    if (hasPendingChanges) {
-      this.run(['commit', '-q', '-m', BASELINE_MESSAGE]);
-    } else {
-      this.run(['commit', '-q', '--allow-empty', '-m', BASELINE_MESSAGE]);
-    }
+    this.run(['commit', '-q', '--allow-empty', '-m', BASELINE_MESSAGE]);
     this.run(['update-ref', this.ref, 'HEAD']);
   }
 

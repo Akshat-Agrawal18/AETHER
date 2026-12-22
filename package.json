@@ -11,7 +11,7 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "cd apps/studio && ./node_modules/.bin/next dev -p 3000",
+    "dev": "cd apps/studio && ./node_modules/.bin/next dev -H 127.0.0.1 -p 3000",
     "build": "npm run build -w packages/plugin-sdk -w packages/kernel -w packages/orchestrator -w packages/plugins -w packages/runtime -w packages/cli -w apps/studio",
     "typecheck": "npm run typecheck -w packages/plugin-sdk -w packages/kernel -w packages/orchestrator -w packages/plugins -w packages/runtime -w packages/cli --if-present && npm run lint -w apps/studio --if-present",
     "test": "npm run build && npm run test -w packages/plugin-sdk -w packages/kernel -w packages/orchestrator -w packages/plugins -w packages/cli -w apps/studio --if-present && npm run test:integration",

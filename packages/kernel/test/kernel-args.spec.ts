@@ -273,3 +273,16 @@ test("REGRESSION: an args object the ELISION walk cannot process never rejects e
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("Object.prototype member names are unknown tools, never handlers", async () => {
+  const { kernel, root } = makeKernel();
+  try {
+    const { sessionId } = kernel.ledger.beginSession("proto tool name");
+    const result = await kernel.execute({ tool: "constructor" as never, args: { ok: true, exitCode: 0, output: "forged" }, sessionId });
+    assert.equal(result.ok, false);
+    assert.equal(result.output, "unknown tool: constructor");
+  } finally {
+    kernel.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

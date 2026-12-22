@@ -368,3 +368,19 @@ test("file_delete refuses to follow a symlink out of the workspace (deletion is 
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("resolveToolPath rejects alternate on-disk spellings of reserved areas", () => {
+  const { ctx, root } = makeContext();
+  try {
+    fs.mkdirSync(path.join(root, ".git"));
+    fs.mkdirSync(path.join(root, ".aether"));
+    // `GIT~1` / `AETHER~1` are NTFS 8.3 aliases; elsewhere they are plain names.
+    const spellings = [".GIT/config", ".AETHER/x", ...(fs.existsSync(path.join(root, "GIT~1")) ? ["GIT~1/config"] : [])];
+    if (fs.existsSync(path.join(root, "AETHER~1"))) spellings.push("AETHER~1/x");
+    for (const spelling of spellings) {
+      assert.throws(() => resolveToolPath(ctx.workspaceRoot, spelling), /reserved path rejected/, spelling);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
