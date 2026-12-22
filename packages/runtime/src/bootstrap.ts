@@ -31,6 +31,7 @@ import {
   type ToolExecutor,
 } from '@aether/plugin-sdk';
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import type { KernelHealth, KernelLike, KernelModule, OrchestratorModule, PluginsModule } from './contracts';
 
 export interface BootstrapOptions {
@@ -71,6 +72,7 @@ export async function bootstrapRuntime(workspaceRootInput: string, options: Boot
   if (options.disableWorldSim) {
     config.worldSim.enabled = false;
   }
+  if (options.modelsConfigPath) config.modelsConfigPath = path.resolve(options.modelsConfigPath);
 
   const container = new ServiceContainer();
   const events = new EventBus<EngineEvent>();

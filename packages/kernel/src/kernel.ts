@@ -296,7 +296,11 @@ export class Kernel implements ToolExecutor {
     });
     this.gate = new EffectGate(options.config.effect, this.workspaceRoot);
     this.hooks = options.hooks;
-    this.toolContext = { workspaceRoot: this.workspaceRoot, env: this.gate.sanitizeEnv() };
+    this.toolContext = {
+      workspaceRoot: this.workspaceRoot,
+      env: this.gate.sanitizeEnv(),
+      modelsConfigPath: options.config.modelsConfigPath,
+    };
   }
 
   /**

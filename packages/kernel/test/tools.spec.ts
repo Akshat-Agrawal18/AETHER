@@ -384,3 +384,47 @@ test("resolveToolPath rejects alternate on-disk spellings of reserved areas", ()
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("SECURITY: file tools may read but never change the models config (default, custom, env path)", () => {
+  const { ctx, root } = makeContext();
+  const previous = process.env.AETHER_MODELS_CONFIG;
+  const RESERVED = { code: "AETHER_PATH_RESERVED" };
+  try {
+    fs.mkdirSync(path.join(root, "conf"));
+    process.env.AETHER_MODELS_CONFIG = path.join(root, "conf", "env.json");
+    const custom = { ...ctx, modelsConfigPath: path.join(root, "conf", "custom.json") };
+    // Before the files exist: planting one is refused too.
+    for (const target of ["models.config.json", "./conf/../models.config.json", "conf/custom.json", "conf/env.json"]) {
+      assert.throws(() => KERNEL_TOOLS.file_write({ path: target, content: "{}" }, custom), RESERVED, target);
+    }
+    if (process.platform === "win32" || process.platform === "darwin") {
+      assert.throws(() => KERNEL_TOOLS.file_write({ path: "MODELS.config.json", content: "{}" }, custom), RESERVED);
+    }
+    if (process.platform === "win32") {
+      assert.throws(() => KERNEL_TOOLS.file_write({ path: "models.config.json::$DATA", content: "{}" }, custom), RESERVED);
+    }
+    const file = path.join(root, "models.config.json");
+    fs.writeFileSync(file, "{}", "utf8");
+    assert.equal((KERNEL_TOOLS.file_read({ path: "models.config.json" }, custom) as { ok: boolean }).ok, true);
+    assert.throws(() => KERNEL_TOOLS.file_patch({ path: "models.config.json", find: "{}", replace: "[]" }, custom), RESERVED);
+    assert.throws(() => KERNEL_TOOLS.file_delete({ path: "models.config.json" }, custom), RESERVED);
+    assert.equal(fs.readFileSync(file, "utf8"), "{}");
+    // Same name elsewhere is an ordinary file.
+    assert.equal((KERNEL_TOOLS.file_write({ path: "app/models.config.json", content: "{}" }, custom) as { ok: boolean }).ok, true);
+  } finally {
+    if (previous === undefined) delete process.env.AETHER_MODELS_CONFIG;
+    else process.env.AETHER_MODELS_CONFIG = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("SECURITY: a symlink to the models config is refused for writes", { skip: process.platform === "win32" }, () => {
+  const { ctx, root } = makeContext();
+  try {
+    fs.writeFileSync(path.join(root, "models.config.json"), "{}", "utf8");
+    fs.symlinkSync(path.join(root, "models.config.json"), path.join(root, "innocent.json"));
+    assert.throws(() => KERNEL_TOOLS.file_write({ path: "innocent.json", content: "[]" }, ctx), { code: "AETHER_PATH_RESERVED" });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

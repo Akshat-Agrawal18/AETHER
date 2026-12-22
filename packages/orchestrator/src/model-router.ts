@@ -1049,6 +1049,12 @@ export function createModelRouter(options: {
     if (configFileMtime.get(initial.source) === mtimeMs) return;
     try {
       const reloaded = loadModelsConfig(initial.source);
+      // An agent command can edit this file, so a reload must not send a key
+      // to an address that the config loaded at start did not pair it with.
+      const trusted = keyedAddresses(initial.config);
+      for (const pair of keyedAddresses(reloaded)) {
+        if (!trusted.has(pair)) throw new Error('an API key would go to a new address; restart AETHER to accept it');
+      }
       configFileMtime.set(initial.source, mtimeMs);
       current = reloaded;
     } catch (error) {
@@ -1204,6 +1210,20 @@ async function completeWithFallback(
         `(${failed.length > 0 ? failed.join(' | ') : 'no resolvable fallback profile'})`,
     );
   }
+}
+
+/** Every (API key, base URL) pair that the config's profiles resolve to right now. */
+function keyedAddresses(config: ModelsConfig): Set<string> {
+  const pairs = new Set<string>();
+  for (const profileId of Object.keys(config.profiles)) {
+    try {
+      const { apiKey, baseUrl } = resolveEndpointForProfile(config, 'worker', profileId);
+      if (apiKey) pairs.add(JSON.stringify([apiKey, baseUrl]));
+    } catch {
+      // No base URL: this profile cannot send anything.
+    }
+  }
+  return pairs;
 }
 
 /** Resolves a specific profile id for a purpose (fallback resolution). */
