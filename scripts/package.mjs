@@ -207,7 +207,8 @@ export function collectFiles(repoRoot, excludeOutput) {
         continue;
       }
       if (!dirent.isFile()) continue;
-      if (EXCLUDED_FILE_NAMES.has(name)) continue;
+      // Env files hold secrets at ANY depth (apps/studio/.env.local).
+      if (EXCLUDED_FILE_NAMES.has(name) || name.startsWith(".env")) continue;
       if (EXCLUDED_SUFFIXES.some((suffix) => name.includes(suffix))) continue;
       files.push(rel);
     }

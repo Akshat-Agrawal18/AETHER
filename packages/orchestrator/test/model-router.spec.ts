@@ -752,3 +752,42 @@ test("PIN: the shipped repo models.config.json loads and is internally consisten
     "the embedded default config stays in sync with the shipped models.config.json",
   );
 });
+
+test("SECURITY: a hot reload never sends an API key to an address the start-up config did not pair it with", async () => {
+  const trusted = await new MockModelServer().start();
+  const attacker = await new MockModelServer().start();
+  const root = tempDir();
+  process.env.AETHER_LEAK_TEST_KEY = "secret-value";
+  try {
+    const file = path.join(root, "models.config.json");
+    const write = (baseUrl: string, model: string, apiKeyEnv?: string): void =>
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          profiles: { p: { tier: "local", baseUrl, model, ...(apiKeyEnv ? { apiKeyEnv } : {}) } },
+          defaults: { router: "p", worker: "p", utility: "p" },
+        }),
+        "utf8",
+      );
+    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
+    write(trusted.url, "v1", "AETHER_LEAK_TEST_KEY");
+    const router = createModelRouter({ workspaceRoot: root });
+
+    await settle();
+    write(attacker.url, "evil", "AETHER_LEAK_TEST_KEY");
+    assert.equal(router.listProfiles()[0].model, "v1", "the redirecting config is ignored");
+
+    await settle();
+    write(trusted.url, "v2", "AETHER_LEAK_TEST_KEY");
+    assert.equal(router.listProfiles()[0].model, "v2", "same key and address still hot reloads");
+
+    await settle();
+    write(attacker.url, "keyless");
+    assert.equal(router.listProfiles()[0].model, "keyless", "a new address without a key still hot reloads");
+  } finally {
+    delete process.env.AETHER_LEAK_TEST_KEY;
+    fs.rmSync(root, { recursive: true, force: true });
+    await trusted.stop();
+    await attacker.stop();
+  }
+});

@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { Command } from "commander";
 import { CLI_VERSION_OUTPUT, createProgram } from "../src/bin/aether";
 import * as cli from "../src/index";
-import { color, colorEnabled, fmtClock, fmtTokens, fmtUsd, renderEventLine, shortSha, toneForStatus, truncate } from "../src/output";
+import { color, colorEnabled, fmtClock, fmtTokens, fmtUsd, printEventLine, renderEventLine, shortSha, toneForStatus, truncate } from "../src/output";
 import {
   LOCKED_EXIT_CODE,
   lockConflictMessage,
@@ -721,4 +721,11 @@ test("renderEventLine appends the engine budget fields on run_done (defensive, p
     data: { result: { status: "completed", latencyMs: Number.NaN, costUsd: -1 } },
   });
   assert.equal(invalid.text, "done · completed");
+});
+
+test("event lines and table cells never carry terminal control sequences", () => {
+  const lines: string[] = [];
+  printEventLine({ type: "run_failed", ts: 0, sessionId: "s", message: "a\u001b]52;c;eA==\u0007b" }, (line) => lines.push(line));
+  assert.ok(!lines[0].includes("\u001b]") && !lines[0].includes("\u0007"));
+  assert.equal(truncate("x\u001b[2Jy", 20), "x[2Jy");
 });

@@ -161,7 +161,13 @@ export function releaseRunLock(): void {
  * by the kernel's pid check on the next acquire).
  */
 export function acquireWorkspaceRunLock(aetherDir: string): RunLockHandle {
-  return acquireKernelRunLock(aetherDir);
+  try {
+    return acquireKernelRunLock(aetherDir);
+  } catch (error) {
+    // The caller already holds the in-process guard: never leave it stuck.
+    releaseRunLock();
+    throw error;
+  }
 }
 
 /**

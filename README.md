@@ -77,6 +77,9 @@ AETHER speaks the standard `/v1/chat/completions` protocol with any
 compatible endpoint. Configure `models.config.json` (workspace root or
 `.aether/models.config.json`; the repo root ships a default):
 
+Agent file tools cannot change this file. Edits apply without a restart, except
+an edit that would send an API key to a new address: that needs a restart.
+
 **Local tier (default — zero paid tokens for high-frequency work):**
 
 ```bash

@@ -110,7 +110,9 @@ export function realpathWithin(root: string, relativePath: string): string {
 export function isReservedPath(relativePath: string): boolean {
   const normalized = path.posix.normalize(relativePath.split(path.sep).join('/'));
   const segments = normalized.split('/');
-  return segments.some((segment) => segment === '.aether' || segment === '.git');
+  // Case-insensitive volumes and NTFS spellings (`.GIT`, `.git::$INDEX_ALLOCATION`,
+  // trailing dots/spaces) name the same directory.
+  return segments.some((segment) => /^\.(aether|git)[. ]*(:.*)?$/i.test(segment));
 }
 
 /** Truncates the middle of long strings, keeping head and tail intact. */

@@ -157,7 +157,10 @@ export async function GET(
     const root = path.resolve(runtime.workspaceRoot);
     // Physical containment: a symlink planted inside the workspace cannot
     // turn /api/preview/link/... into a read of anything outside the root.
-    const target = realpathWithin(root, segments.join("/"));
+    const contained = realpathWithin(root, segments.join("/"));
+    // realpathSync keeps the caller's spelling on case-insensitive volumes
+    // (`.AETHER`, 8.3 `AETHER~1`); the native realpath returns the on-disk name.
+    const target = await fs.realpath(contained).catch(() => contained);
     // Reserved-after-resolution: the lexical segment check above sees the URL
     // segments (e.g. "ln"), not what they resolve to. A symlink like
     // `ln -> .aether` must not smuggle kernel-internal state (ledger.db,
@@ -202,6 +205,9 @@ export async function GET(
       headers: {
         "content-type": classification.contentType,
         "cache-control": "no-store",
+        // Workspace files are agent-written: opened directly (outside the
+        // sandboxed iframe) they must not run with the studio's origin.
+        "content-security-policy": "sandbox allow-scripts",
         // Authoritative text/binary verdict so the client never decodes a
         // binary as text (the extension-based guess in lib/format.ts cannot
         // know about unknown extensions).

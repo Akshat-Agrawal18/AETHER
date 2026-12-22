@@ -61,13 +61,16 @@ function allow(): GateDecision {
   return { allowed: true };
 }
 
+// Case-insensitive volumes: `.ENV` opens `.env`, so patterns must match it too.
+const PATTERN_FLAGS = process.platform === 'win32' || process.platform === 'darwin' ? 'i' : '';
+
 function compilePattern(source: string): RegExp {
   try {
-    return new RegExp(source);
+    return new RegExp(source, PATTERN_FLAGS);
   } catch {
     // Not a valid regex source: fall back to a literal match so a malformed
     // pattern still blocks its literal spelling instead of being ignored.
-    return new RegExp(source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return new RegExp(source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), PATTERN_FLAGS);
   }
 }
 

@@ -718,3 +718,21 @@ test("REGRESSION: a failed shadow verification rolls back its overlay — the ne
     setup.dispose();
   }
 });
+
+test("shell_exec writing an EXISTING file never reaches the workspace", async () => {
+  const setup = makeSetup();
+  try {
+    fs.mkdirSync(path.join(setup.workspaceRoot, "sub"), { recursive: true });
+    fs.writeFileSync(path.join(setup.workspaceRoot, "sub", "existing.txt"), "real", "utf8");
+    const decision = await setup.onEffect({
+      tool: "shell_exec",
+      args: { command: ["node", "-e", "require('fs').writeFileSync('sub/existing.txt','simulated')"] },
+      sessionId: "s1",
+      workspaceRoot: setup.workspaceRoot,
+    });
+    assert.equal(decision.allow, true);
+    assert.equal(fs.readFileSync(path.join(setup.workspaceRoot, "sub", "existing.txt"), "utf8"), "real");
+  } finally {
+    setup.dispose();
+  }
+});

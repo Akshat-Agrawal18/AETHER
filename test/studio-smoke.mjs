@@ -629,6 +629,13 @@ async function main() {
     const preview = await fetch(`${BASE}/api/preview/index.html`);
     check("GET /api/preview serves the deliverable", preview.ok && (preview.headers.get("content-type") ?? "").includes("text/html"));
 
+    const crossOrigin = await fetch(`${BASE}/api/run`, {
+      method: "POST",
+      headers: { origin: "http://evil.example", "content-type": "text/plain" },
+      body: "{}",
+    });
+    check("cross-origin mutations are refused", crossOrigin.status === 403, `got ${crossOrigin.status}`);
+
     // --- preview security ---
     // NOTE: fetch normalizes `../` in the URL path before the request is
     // sent, and `%2e%2e` stays a literal segment (never decoded to `..` by
@@ -646,6 +653,10 @@ async function main() {
     check("encoded dot-segments never serve workspace-external content", dotSegments.status !== 200, `got ${dotSegments.status}`);
     const reserved = await fetch(`${BASE}/api/preview/.aether/ledger.db`);
     check("preview rejects reserved areas", reserved.status === 403);
+    // Case-insensitive volumes must not reach reserved areas by another spelling.
+    const recased = await fetch(`${BASE}/api/preview/.AETHER/ledger.db`);
+    check("preview never serves a recased reserved area", recased.status === 403 || recased.status === 404);
+    check("preview responses are CSP-sandboxed", preview.headers.get("content-security-policy") === "sandbox allow-scripts");
     const missing = await fetch(`${BASE}/api/preview/does-not-exist.html`);
     check("preview 404s missing files", missing.status === 404);
 
@@ -764,7 +775,7 @@ async function main() {
     // Symlink escape: a link inside the workspace pointing outside.
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), "aether-smoke-outside-"));
     fs.writeFileSync(path.join(outside, "secret.txt"), "classified", "utf8");
-    fs.symlinkSync(outside, path.join(workspace, "link"));
+    fs.symlinkSync(outside, path.join(workspace, "link"), "junction");
     const throughLink = await fetch(`${BASE}/api/preview/link/secret.txt`);
     check("preview rejects symlink escapes", throughLink.status === 403, `got ${throughLink.status}`);
     const throughLinkFile = await fetch(`${BASE}/api/preview/link`);
@@ -776,7 +787,7 @@ async function main() {
     // so only a reserved-AFTER-RESOLUTION check can stop the preview
     // endpoint from serving ledger.db / snapshots / skills to the browser.
     const reservedLink = path.join(workspace, "reserved-link");
-    fs.symlinkSync(path.join(workspace, ".aether"), reservedLink);
+    fs.symlinkSync(path.join(workspace, ".aether"), reservedLink, "junction");
     const throughReserved = await fetch(`${BASE}/api/preview/reserved-link/ledger.db`);
     check("preview rejects symlinks resolving into reserved areas", throughReserved.status === 403, `got ${throughReserved.status}`);
     const throughReservedSub = await fetch(`${BASE}/api/preview/reserved-link/skills/README.md`);
@@ -789,20 +800,29 @@ async function main() {
     // re-check can keep the kernel's ledger out of the browser — in the
     // harder shape where the link target is a single file, not a directory.
     const ledgerLink = path.join(workspace, "ledger-link.db");
-    fs.symlinkSync(path.join(workspace, ".aether", "ledger.db"), ledgerLink);
-    const throughLedgerLink = await fetch(`${BASE}/api/preview/ledger-link.db`);
-    const throughLedgerLinkBody = await throughLedgerLink.text().catch(() => "");
-    check(
-      "a symlinked file pointing into a reserved dir stays 403",
-      throughLedgerLink.status === 403,
-      `got ${throughLedgerLink.status}`,
-    );
-    check(
-      "the reserved file symlink never discloses ledger bytes",
-      !throughLedgerLinkBody.includes("SQLite format 3"),
-      `body=${throughLedgerLinkBody.slice(0, 120)}`,
-    );
-    fs.rmSync(ledgerLink);
+    let fileLinked = true;
+    try {
+      fs.symlinkSync(path.join(workspace, ".aether", "ledger.db"), ledgerLink);
+    } catch (error) {
+      if (error.code !== "EPERM") throw error;
+      fileLinked = false; // Windows without the symlink privilege
+      console.log("studio smoke: skipping file-symlink checks (EPERM)");
+    }
+    if (fileLinked) {
+      const throughLedgerLink = await fetch(`${BASE}/api/preview/ledger-link.db`);
+      const throughLedgerLinkBody = await throughLedgerLink.text().catch(() => "");
+      check(
+        "a symlinked file pointing into a reserved dir stays 403",
+        throughLedgerLink.status === 403,
+        `got ${throughLedgerLink.status}`,
+      );
+      check(
+        "the reserved file symlink never discloses ledger bytes",
+        !throughLedgerLinkBody.includes("SQLite format 3"),
+        `body=${throughLedgerLinkBody.slice(0, 120)}`,
+      );
+      fs.rmSync(ledgerLink);
+    }
 
     // --- deeper encoding spellings: double-encoded, backslash, mid-path -----
     // %252e/%252f decode ONCE to literal "%2e"/"%2f" (odd filenames, 404) —

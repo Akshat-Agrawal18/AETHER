@@ -185,10 +185,6 @@ export function loadConfig(workspaceRoot: string, fileOverride?: string): Aether
   if (!path.isAbsolute(config.modelsConfigPath)) {
     config.modelsConfigPath = path.resolve(config.workspaceRoot, config.modelsConfigPath);
   }
-  if (config.snapshotsRef !== base.snapshotsRef && typeof config.snapshotsRef !== 'string') {
-    throw new Error('aether.config.json: field "snapshotsRef" must be a string');
-  }
-
   const effect: EffectPolicy = config.effect;
   effect.allowedCommands = expectStringArray(effect.allowedCommands, 'effect.allowedCommands');
   effect.blockedPathPatterns = expectStringArray(effect.blockedPathPatterns, 'effect.blockedPathPatterns');

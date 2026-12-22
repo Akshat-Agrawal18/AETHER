@@ -113,7 +113,11 @@ async function runShadowVerification(
     fs.mkdirSync(overlayDir, { recursive: true });
     activeOverlays.add(overlayDir);
 
-    linkWorkspaceIntoOverlay(req.workspaceRoot, overlayDir);
+    if (req.tool === 'shell_exec' || worldSim.commands.length > 0) {
+      copyTree(req.workspaceRoot, overlayDir, overlayRoot);
+    } else {
+      mirrorEntries(req.workspaceRoot, overlayDir);
+    }
     const affected = materializeProposedChange(req, overlayDir);
     const outcome =
       worldSim.commands.length > 0
@@ -162,22 +166,24 @@ async function runShadowVerification(
 // ---------------------------------------------------------------------------
 
 /**
- * Symlinks every entry directly inside the workspace root into the overlay.
- * `.aether` (and `.git`, defensively) is excluded and pre-existing symlinks
- * are skipped so cycles can never form.
+ * Real copies for runs that execute commands: a command writing to an existing
+ * file through a link would change the workspace. `node_modules` stays linked.
  */
-function linkWorkspaceIntoOverlay(workspaceRoot: string, overlayDir: string): void {
-  for (const entry of fs.readdirSync(workspaceRoot)) {
-    if (entry === '.aether' || entry === '.git') continue;
-    const source = path.join(workspaceRoot, entry);
-    let stat: fs.Stats;
-    try {
-      stat = fs.lstatSync(source);
-    } catch {
-      continue;
+function copyTree(sourceDir: string, destDir: string, overlayRoot: string): void {
+  for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+    const source = path.join(sourceDir, entry.name);
+    const dest = path.join(destDir, entry.name);
+    if (entry.name === '.aether' || entry.name === '.git' || source === overlayRoot) continue;
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules') {
+        fs.symlinkSync(source, dest, 'junction');
+        continue;
+      }
+      fs.mkdirSync(dest);
+      copyTree(source, dest, overlayRoot);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(source, dest, fs.constants.COPYFILE_FICLONE);
     }
-    if (stat.isSymbolicLink()) continue;
-    fs.symlinkSync(source, path.join(overlayDir, entry), stat.isDirectory() ? 'dir' : 'file');
   }
 }
 
@@ -294,7 +300,11 @@ function isRealDirectory(candidate: string): boolean {
   }
 }
 
-/** Symlinks the entries of `sourceDir` into `destDir` (skips links, reserved). */
+/**
+ * Symlinks the entries of `sourceDir` into `destDir`. Links and `.aether`/`.git`
+ * are skipped so cycles can never form. Windows without the symlink privilege
+ * gets junctions for directories and copies for files.
+ */
 function mirrorEntries(sourceDir: string, destDir: string): void {
   for (const entry of fs.readdirSync(sourceDir)) {
     if (entry === '.aether' || entry === '.git') continue;
@@ -306,7 +316,17 @@ function mirrorEntries(sourceDir: string, destDir: string): void {
       continue;
     }
     if (stat.isSymbolicLink()) continue;
-    fs.symlinkSync(source, path.join(destDir, entry), stat.isDirectory() ? 'dir' : 'file');
+    const dest = path.join(destDir, entry);
+    if (stat.isDirectory()) {
+      fs.symlinkSync(source, dest, 'junction');
+      continue;
+    }
+    try {
+      fs.symlinkSync(source, dest, 'file');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+      fs.copyFileSync(source, dest, fs.constants.COPYFILE_FICLONE);
+    }
   }
 }
 
@@ -371,9 +391,10 @@ async function deriveAndRun(
     case '.ts':
     case '.tsx': {
       const tsconfig = path.join(req.workspaceRoot, 'tsconfig.json');
-      const tscBin = path.join(req.workspaceRoot, 'node_modules', '.bin', 'tsc');
+      // Run through node: the `.bin/tsc` shim cannot be exec'd on Windows.
+      const tscBin = path.join(req.workspaceRoot, 'node_modules', 'typescript', 'bin', 'tsc');
       if (fs.existsSync(tsconfig) && fs.existsSync(tscBin)) {
-        return execVerification(`${tscBin} --noEmit`, tscBin, ['--noEmit'], overlayDir, worldSim.maxLogChars);
+        return execVerification(`${tscBin} --noEmit`, process.execPath, [tscBin, '--noEmit'], overlayDir, worldSim.maxLogChars);
       }
       return balanceCheck(overlayPath, rel);
     }

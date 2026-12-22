@@ -35,7 +35,7 @@ function withSwapAfterResolve(target: string, victim: string, swapOnCall: number
   const realFs = createRequire(import.meta.url)("node:fs") as typeof fs;
   const realRealpath = realFs.realpathSync;
   let targetCalls = 0;
-  realFs.realpathSync = ((probe: fs.PathLike) => {
+  const swapping = (probe: fs.PathLike) => {
     const result = realRealpath(probe);
     if (path.resolve(String(probe)) === target) {
       targetCalls += 1;
@@ -45,7 +45,8 @@ function withSwapAfterResolve(target: string, victim: string, swapOnCall: number
       }
     }
     return result;
-  }) as typeof fs.realpathSync;
+  };
+  realFs.realpathSync = Object.assign(swapping, { native: realRealpath.native }) as typeof fs.realpathSync;
   try {
     body();
   } finally {

@@ -325,7 +325,10 @@ export function resolveToolPath(workspaceRoot: string, relPath: string): Resolve
     }
     const resolved = tail.length === 0 ? real : path.join(real, ...tail);
     const rel = relativePosix(realRoot, resolved);
-    if (isReservedPath(rel)) {
+    // The JS realpath keeps the CALLER's spelling on case-insensitive volumes
+    // (8.3 `GIT~1`, `AETHER~1`); the native one returns the on-disk name.
+    const onDisk = relativePosix(fs.realpathSync.native(realRoot), fs.realpathSync.native(real));
+    if (isReservedPath(rel) || isReservedPath(onDisk)) {
       throw new KernelBoundaryError(
         AETHER_PATH_RESERVED,
         `reserved path rejected: ${relPath} (resolves to ${rel})`,
@@ -417,6 +420,8 @@ export interface KernelToolContext {
   workspaceRoot: string;
   /** Sanitized child environment from the effect gate (no credentials). */
   env: NodeJS.ProcessEnv;
+  /** Active models config: decides where API keys are sent, so tools may not change it. */
+  modelsConfigPath?: string;
 }
 
 /** Uniform outcome of a built-in tool. */
@@ -497,16 +502,49 @@ function fileRead(args: Record<string, unknown>, ctx: KernelToolContext): Kernel
   };
 }
 
+/** On-disk spelling of an existing path; case-folded where the volume usually is. */
+function pathIdentity(abs: string): string {
+  let real = abs;
+  try {
+    real = fs.realpathSync.native(abs);
+  } catch {
+    // Not created yet: the lexical spelling is all there is.
+  }
+  // NTFS: `name::$DATA`, `name.` and `name ` all open `name`.
+  if (process.platform === 'win32') real = real.replace(/[. ]*(:[^\\/]*)?$/, '');
+  return process.platform === 'win32' || process.platform === 'darwin' ? real.toLowerCase() : real;
+}
+
+/** `resolveToolPath` for mutations: also refuses every file the model router may load. */
+function resolveMutablePath(ctx: KernelToolContext, relPath: string): ResolvedToolPath {
+  const target = resolveToolPath(ctx.workspaceRoot, relPath);
+  const identity = pathIdentity(target.abs);
+  const candidates = [path.join(ctx.workspaceRoot, 'models.config.json'), ctx.modelsConfigPath, process.env.AETHER_MODELS_CONFIG?.trim()];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    let config = path.resolve(candidate);
+    try {
+      config = resolveToolPath(ctx.workspaceRoot, path.relative(ctx.workspaceRoot, config)).abs;
+    } catch {
+      // Outside the workspace or already reserved: tools cannot reach it anyway.
+    }
+    if (pathIdentity(config) === identity) {
+      throw new KernelBoundaryError(AETHER_PATH_RESERVED, `models config is read-only for tools: ${relPath}`);
+    }
+  }
+  return target;
+}
+
 function fileWrite(args: Record<string, unknown>, ctx: KernelToolContext): KernelToolOutcome {
   const relPath = requireString(args.path, 'file_write', 'path');
   const content = requireString(args.content, 'file_write', 'content');
-  const first = resolveToolPath(ctx.workspaceRoot, relPath);
+  const first = resolveMutablePath(ctx, relPath);
   fs.mkdirSync(path.dirname(first.abs), { recursive: true });
   // TOCTOU tightening: parent directories were just created, so the FULL
   // target path is resolvable now - re-run the containment check immediately
   // before the write so a symlink swapped into the created chain between
   // resolution and write is still caught.
-  const final = resolveToolPath(ctx.workspaceRoot, relPath);
+  const final = resolveMutablePath(ctx, relPath);
   // The open itself additionally refuses a symlink at the final component
   // (O_NOFOLLOW): a link swapped in AFTER the re-resolution fails closed
   // with ELOOP instead of writing through it.
@@ -549,7 +587,7 @@ function filePatch(args: Record<string, unknown>, ctx: KernelToolContext): Kerne
   const patched = content.split(find).join(replace);
   // Re-resolve immediately before the write (TOCTOU tightening, same as
   // file_write); the open refuses a final-component symlink via O_NOFOLLOW.
-  writeProtected(resolveToolPath(ctx.workspaceRoot, relPath).abs, patched);
+  writeProtected(resolveMutablePath(ctx, relPath).abs, patched);
   return {
     ok: true,
     exitCode: 0,
@@ -560,7 +598,7 @@ function filePatch(args: Record<string, unknown>, ctx: KernelToolContext): Kerne
 
 function fileDelete(args: Record<string, unknown>, ctx: KernelToolContext): KernelToolOutcome {
   const relPath = requireString(args.path, 'file_delete', 'path');
-  const abs = resolveToolPath(ctx.workspaceRoot, relPath).abs;
+  const abs = resolveMutablePath(ctx, relPath).abs;
   try {
     fs.unlinkSync(abs);
   } catch (error) {
