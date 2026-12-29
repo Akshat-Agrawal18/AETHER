@@ -1,0 +1,107 @@
+# Builds the one-click installers, then installs and starts each on a real Windows, Mac and Linux machine.
+# Nothing is published unless a person presses "Run workflow" on the Actions tab.
+name: installers
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+  pull_request:
+permissions:
+  contents: read
+env:
+  APP: AETHER
+  FILE: AETHER
+  ID: aether
+jobs:
+  build:
+    # The database module is compiled for the machine, so each kind is built on its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: windows, os: windows-2022 }
+          - { target: linux, os: ubuntu-latest }
+          - { target: mac-apple-silicon, os: macos-latest }
+          - { target: mac-intel, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile --linker hoisted
+      - run: npm run build
+      - name: Build the self-contained studio
+        working-directory: apps/studio
+        env:
+          AETHER_STANDALONE: '1'
+        run: npx --no-install next build
+      - if: matrix.target == 'windows'
+        shell: pwsh
+        run: Add-Content $env:GITHUB_PATH 'C:\Program Files (x86)\NSIS'
+      - run: node packaging/build.mjs ${{ matrix.target }} out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: out
+          compression-level: 0
+          retention-days: 14
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: windows, os: windows-latest }
+          - { target: linux, os: ubuntu-latest }
+          - { target: mac-apple-silicon, os: macos-latest }
+          - { target: mac-intel, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: ${{ matrix.target }}
+          path: out
+      - name: Install and start (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $t = Measure-Command { Start-Process (Get-Item out\*.exe) -ArgumentList '/S' -Wait }
+          "installed in $([math]::Round($t.TotalSeconds,1)) s"
+          $dir = "$env:LOCALAPPDATA\Programs\$env:FILE"
+          & "$dir\node.exe" packaging\smoke.mjs $dir
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Install and start (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -qq ./out/*.deb
+          "/opt/$ID/node" packaging/smoke.mjs "/opt/$ID"
+      - name: Install and start (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -quiet -nobrowse -mountpoint /tmp/dmg out/*.dmg
+          cp -R "/tmp/dmg/$APP.app" /Applications/
+          hdiutil detach -quiet /tmp/dmg
+          codesign --verify --strict "/Applications/$APP.app"
+          sh -n "/Applications/$APP.app/Contents/MacOS/$FILE"
+          res="/Applications/$APP.app/Contents/Resources"
+          "$res/node" packaging/smoke.mjs "$res"
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: try
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          path: out
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          gh release create "v$v" out/* --target "$GITHUB_SHA" --title "$APP $v" --notes-file packaging/RELEASE.md

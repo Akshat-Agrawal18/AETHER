@@ -22,6 +22,10 @@ Every cross-layer dependency goes through the typed service contracts in
 concrete implementations. No layer imports another layer's implementation at
 compile time.
 
+## Install (no setup)
+
+Download one file and double-click it: **[Windows](https://github.com/Akshat-Agrawal18/AETHER/releases/latest/download/AETHER-Setup.exe)** · **[Mac (Apple chip)](https://github.com/Akshat-Agrawal18/AETHER/releases/latest/download/AETHER-mac-apple-silicon.dmg)** · [Mac (Intel)](https://github.com/Akshat-Agrawal18/AETHER/releases/latest/download/AETHER-mac-intel.dmg) · [Linux](https://github.com/Akshat-Agrawal18/AETHER/releases/latest/download/AETHER-linux.deb). The studio opens in your browser. It has no paid certificate, so Windows needs **More info → Run anyway** and a Mac needs **System Settings → Privacy & Security → Open Anyway**. Running a goal needs a model (see [Connect a model endpoint](#connect-a-model-endpoint)).
+
 ## Quickstart
 
 Requires Node.js >= 22. **bun is the canonical installer** (`bun.lock` is the

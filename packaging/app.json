@@ -1,0 +1,18 @@
+{
+  "name": "AETHER",
+  "file": "AETHER",
+  "id": "aether",
+  "summary": "Agent runtime and developer studio with rewind",
+  "port": 3210,
+  "title": "<title>AETHER // RUNTIME</title>",
+  "npm": false,
+  "dataEnv": ["AETHER_WORKSPACE"],
+  "assets": ["/", "/api/health"],
+  "include": [
+    ["apps/studio/.next/standalone", "server"],
+    ["apps/studio/.next/static", "server/apps/studio/.next/static"],
+    "models.config.json",
+    "LICENSE.md",
+    "packaging/launch.mjs"
+  ]
+}
