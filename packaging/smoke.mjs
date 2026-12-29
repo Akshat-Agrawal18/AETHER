@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const install = path.resolve(process.argv[2]);
 const app = JSON.parse(readFileSync(path.join(import.meta.dirname, 'app.json'), 'utf8'));
-const env = { ...process.env, NO_OPEN: '1' };
+const env = { ...process.env, NO_OPEN: '1', DO_NOT_TRACK: '1' };
 for (const key of app.dataEnv) env[key] = mkdtempSync(path.join(tmpdir(), 'smoke-'));
 const launch = () => spawn(process.execPath, [path.join(install, 'app', 'packaging', 'launch.mjs')], { env, stdio: 'inherit' });
 const url = `http://127.0.0.1:${app.port}`;

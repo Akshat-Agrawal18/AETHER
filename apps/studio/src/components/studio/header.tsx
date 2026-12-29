@@ -1,6 +1,7 @@
 "use client";
 
 import type { HealthState } from "@/lib/store";
+import { CountSwitch } from "@/components/studio/count-switch";
 import { Switch } from "@/components/ui/switch";
 import { useStudio } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -69,6 +70,7 @@ export function Header() {
             className="data-[state=checked]:bg-sky-400 data-[state=unchecked]:bg-zinc-800"
           />
         </label>
+        <CountSwitch />
         <HealthStatus health={health} healthError={healthError} />
       </div>
     </header>

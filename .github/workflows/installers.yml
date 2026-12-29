@@ -32,6 +32,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile --linker hoisted
       - run: npm run build
+      - name: Run the studio's own tests
+        if: matrix.target == 'linux'
+        run: npm run lint -w apps/studio && npm run test -w apps/studio
       - name: Build the self-contained studio
         working-directory: apps/studio
         env:

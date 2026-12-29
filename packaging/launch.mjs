@@ -18,6 +18,7 @@ process.env.AETHER_WORKSPACE = home;
 process.env.PORT = '3210';
 process.env.HOSTNAME = '127.0.0.1'; // this computer only
 process.env.NODE_ENV = 'production';
+process.env.AETHER_INSTALLED = '1'; // the anonymous user count runs only here
 
 const url = 'http://127.0.0.1:3210';
 const running = async () => {

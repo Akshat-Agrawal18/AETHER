@@ -26,6 +26,14 @@ compile time.
 
 Download one file and double-click it: **[Windows](https://github.com/Akshat-Agrawal18/AETHER/releases/latest/download/AETHER-Setup.exe)** · **[Mac (Apple chip)](https://github.com/Akshat-Agrawal18/AETHER/releases/latest/download/AETHER-mac-apple-silicon.dmg)** · [Mac (Intel)](https://github.com/Akshat-Agrawal18/AETHER/releases/latest/download/AETHER-mac-intel.dmg) · [Linux](https://github.com/Akshat-Agrawal18/AETHER/releases/latest/download/AETHER-linux.deb). The studio opens in your browser. It has no paid certificate, so Windows needs **More info → Run anyway** and a Mac needs **System Settings → Privacy & Security → Open Anyway**. Running a goal needs a model (see [Connect a model endpoint](#connect-a-model-endpoint)).
 
+## Counting users
+
+Only the installed app does this. It shows a notice first. After you have seen
+it, once a day it sends a random number made on your computer, plus the word
+`aether` and your system (windows, mac or linux), so the maker can count users.
+Nothing else: no names, keys, files or prompts. Turn it off with **Turn it off**
+on the notice or **COUNT ME** at the top of the screen, or set `DO_NOT_TRACK=1`.
+
 ## Quickstart
 
 Requires Node.js >= 22. **bun is the canonical installer** (`bun.lock` is the
