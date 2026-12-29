@@ -210,7 +210,16 @@ osascript -e 'display dialog "${app.name} is running in your web browser." & ret
   // An ad-hoc signature: not Apple-verified, but the app is not reported as damaged.
   run('codesign', ['--force', '--sign', '-', bundle]);
   symlinkSync('/Applications', path.join(dmg, 'Applications'));
-  run('hdiutil', ['create', '-quiet', '-volname', app.name, '-srcfolder', dmg, '-ov', '-format', 'ULMO', file]);
+  // hdiutil on shared Macs now and then fails with "resource busy"; a second go works.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      run('hdiutil', ['create', '-volname', app.name, '-srcfolder', dmg, '-ov', '-format', 'ULMO', file]);
+      break;
+    } catch (error) {
+      if (attempt === 4) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 5000);
+    }
+  }
 }
 
 const node = await fetchNode();
