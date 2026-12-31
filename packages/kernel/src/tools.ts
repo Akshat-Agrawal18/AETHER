@@ -282,6 +282,10 @@ export function resolveToolPath(workspaceRoot: string, relPath: string): Resolve
   if (abs !== absRoot && !abs.startsWith(absRoot + path.sep)) {
     throw new KernelBoundaryError(AETHER_PATH_ESCAPE, `path escapes workspace root: ${relPath}`);
   }
+  // Windows reports an over-long name as merely missing, so refuse it here as Linux does.
+  if (path.relative(absRoot, abs).split(path.sep).some((part) => part.length > 255)) {
+    throw new KernelBoundaryError(AETHER_PATH_UNRESOLVABLE, `path is not resolvable inside the workspace: ${relPath} (ENAMETOOLONG)`);
+  }
   let realRoot: string;
   try {
     realRoot = fs.realpathSync(absRoot);

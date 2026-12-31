@@ -591,6 +591,9 @@ export function acquireRunLock(aetherDir: string, options: RunLockOptions = {}):
       // under itself. Older than the grace: treated as abandoned.
       const corruptGraceMs = Math.max(staleMs, CORRUPT_LOCK_MIN_GRACE_MS);
       const mtime = safeMtimeMs(lockPath);
+      // The lock vanished between the failed create and this read (a racing
+      // stealer moved it): try again instead of reporting an unknown holder.
+      if (mtime === null && ++stealRounds <= MAX_STEAL_ROUNDS) continue;
       if (mtime !== null && Date.now() - mtime >= corruptGraceMs) {
         if (++stealRounds > MAX_STEAL_ROUNDS) break;
         stealLock(lockPath, null); // no readable probe existed: corrupt-content semantics

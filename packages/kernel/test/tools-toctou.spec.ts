@@ -148,7 +148,7 @@ test("writing through an in-workspace symlink still targets the resolved destina
   }
 });
 
-test("REGRESSION (TOCTOU): file_write refuses a FIFO swapped in between the lstat guard and the open (never writes through, never hangs)", () => {
+test("REGRESSION (TOCTOU): file_write refuses a FIFO swapped in between the lstat guard and the open (never writes through, never hangs)", { skip: process.platform === "win32" && "Windows has no FIFOs" }, () => {
   const { ctx, root } = makeContext();
   const realFs = createRequire(import.meta.url)("node:fs") as typeof fs;
   const realLstat = realFs.lstatSync;
@@ -201,7 +201,7 @@ test("REGRESSION (TOCTOU): file_write refuses a FIFO swapped in between the lsta
   }
 });
 
-test("REGRESSION (TOCTOU): file_read refuses a FIFO swapped in between the guard and the open (no hang)", () => {
+test("REGRESSION (TOCTOU): file_read refuses a FIFO swapped in between the guard and the open (no hang)", { skip: process.platform === "win32" && "Windows has no FIFOs" }, () => {
   const { ctx, root } = makeContext();
   const realFs = createRequire(import.meta.url)("node:fs") as typeof fs;
   const realLstat = realFs.lstatSync;

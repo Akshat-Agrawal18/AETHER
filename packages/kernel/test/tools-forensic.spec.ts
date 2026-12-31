@@ -47,7 +47,7 @@ test("REGRESSION: file_patch fails cleanly on files over the read cap instead of
   }
 });
 
-test("REGRESSION: file_write refuses a FIFO target instead of hanging the kernel", () => {
+test("REGRESSION: file_write refuses a FIFO target instead of hanging the kernel", { skip: process.platform === "win32" && "Windows has no FIFOs" }, () => {
   const { ctx, root } = makeContext();
   try {
     // Pre-fix: the O_WRONLY open on the FIFO would block FOREVER (waiting for

@@ -344,6 +344,11 @@ test("resolveToolPath contains Windows-style and URL-encoded traversal spellings
     // on Windows path.resolve handles the separators and the boundary check
     // still applies. Either way: no escape.
     for (const spelling of ["a\\..\\..\\b.txt", "%2e%2e%2f", "..%2fx", ".%2e/x"]) {
+      if (process.platform === "win32" && spelling.includes("\\")) {
+        // Backslash is a real separator here, so this one does escape and must be refused.
+        assert.throws(() => resolveToolPath(ctx.workspaceRoot, spelling), /escapes workspace root/, spelling);
+        continue;
+      }
       const resolved = resolveToolPath(ctx.workspaceRoot, spelling);
       assert.equal(resolved.abs.startsWith(fs.realpathSync(root) + path.sep), true, spelling);
     }

@@ -529,11 +529,16 @@ export class SqliteLedger implements LedgerStore {
     db.pragma('busy_timeout = 5000');
     db.exec(SCHEMA_SQL);
     this.db = db;
-    // Keyed (v2) mode negotiation MUST run before the legacy backfill: it
-    // refuses to re-key an existing v1 audit trail (indistinguishable from
-    // tampering) and stamps the v2 format marker on fresh ledgers.
-    this.hmacKey = this.negotiateChainKey(options.hmacKey);
-    this.backfillChainIfMissing();
+    try {
+      // Keyed (v2) mode negotiation MUST run before the legacy backfill: it
+      // refuses to re-key an existing v1 audit trail (indistinguishable from
+      // tampering) and stamps the v2 format marker on fresh ledgers.
+      this.hmacKey = this.negotiateChainKey(options.hmacKey);
+      this.backfillChainIfMissing();
+    } catch (error) {
+      db.close(); // a refused ledger must not keep the file locked
+      throw error;
+    }
   }
 
   /** Reads the per-chain format marker; null = absent (legacy v1 ledger). */

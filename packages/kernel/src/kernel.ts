@@ -289,11 +289,16 @@ export class Kernel implements ToolExecutor {
       dbPath: options.config.ledgerPath,
       workspaceRoot: this.workspaceRoot,
     });
-    this.snapshots = new GitSnapshotStore({
-      workspaceRoot: this.workspaceRoot,
-      gitDir: options.config.snapshotsGitDir,
-      ref: options.config.snapshotsRef,
-    });
+    try {
+      this.snapshots = new GitSnapshotStore({
+        workspaceRoot: this.workspaceRoot,
+        gitDir: options.config.snapshotsGitDir,
+        ref: options.config.snapshotsRef,
+      });
+    } catch (error) {
+      this.ledger.close();
+      throw error;
+    }
     this.gate = new EffectGate(options.config.effect, this.workspaceRoot);
     this.hooks = options.hooks;
     this.toolContext = {
