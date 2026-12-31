@@ -91,6 +91,13 @@ function tryParseHttpUrl(token: string): URL | null {
   }
 }
 
+/** Every network address inside one argv token, including `--flag=url` and git's `user@host:path`. */
+function networkTargets(token: string): string[] {
+  const scp = /^[\w.-]+@([\w-]+(?:\.[\w-]+)+):/.exec(token);
+  if (scp) return [`ssh://${scp[1]}`];
+  return token.match(/\b(?:https?|ssh|git|ftps?|wss?):\/\/[^\s'"`<>)]+/gi) ?? [];
+}
+
 /**
  * Deterministic effect policy enforcement for tool calls. Stateless and
  * side-effect free: the gate only decides, it never executes.
@@ -288,9 +295,10 @@ export class EffectGate {
       return deny(`shell_exec: command is not allow-listed: ${executable}`);
     }
     for (const token of argv) {
-      const url = tryParseHttpUrl(token);
-      if (url !== null && !this.checkDomain(token)) {
-        return deny(`shell_exec: url host is not allow-listed: ${normalizeHost(url.hostname)} (${token})`);
+      for (const target of networkTargets(token)) {
+        if (!this.checkDomain(target)) {
+          return deny(`shell_exec: url host is not allow-listed: ${target} (${token})`);
+        }
       }
     }
     const cwd = args.cwd;
