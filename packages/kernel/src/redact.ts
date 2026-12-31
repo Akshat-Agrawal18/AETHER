@@ -183,6 +183,11 @@ const SK_KEY_PATTERN = /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{16,}/g;
  * unchanged for non-string inputs coerced through `String()` only when the
  * input is not a string at all.
  */
+// Secrets recognisable by shape alone, with no key name beside them.
+const SHAPE_PATTERN =
+  /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[\s\S]{0,8192}?-----END [A-Z ]{0,30}PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{30,255}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{35}|xox[abprs]-[A-Za-z0-9-]{10,255}|eyJ[A-Za-z0-9_-]{8,2048}\.[A-Za-z0-9_-]{4,4096}\.[A-Za-z0-9_-]{8,1024})/g;
+const URL_PASSWORD_PATTERN = /(:\/\/[^\s/:@]{0,128}:)(?!\[)[^\s/@]{1,256}(?=@)/g;
+
 export function redactSecrets(input: string): string {
   if (typeof input !== 'string') return String(input);
   if (input.length === 0) return input;
@@ -239,6 +244,18 @@ export function redactSecrets(input: string): string {
     if (overBudget()) return match;
     replacements += 1;
     return marker('api_key');
+  });
+
+  // Rules 6 and 7: token shapes and passwords inside URLs.
+  text = text.replace(SHAPE_PATTERN, (match: string): string => {
+    if (overBudget()) return match;
+    replacements += 1;
+    return marker('token');
+  });
+  text = text.replace(URL_PASSWORD_PATTERN, (match: string, prefix: string): string => {
+    if (overBudget()) return match;
+    replacements += 1;
+    return prefix + marker('password');
   });
 
   return text;
