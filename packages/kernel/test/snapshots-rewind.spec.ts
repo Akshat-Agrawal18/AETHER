@@ -25,7 +25,7 @@ function makeStore(): { store: GitSnapshotStore; root: string } {
   return { store, root };
 }
 
-test("restore removes tracked files with control-character names exactly (no C-quoting misparses)", () => {
+test("restore removes tracked files with control-character names exactly (no C-quoting misparses)", { skip: process.platform === "win32" && "Windows forbids control characters in file names" }, () => {
   const { store, root } = makeStore();
   try {
     fs.writeFileSync(path.join(root, "ok.txt"), "ok\n", "utf8");
@@ -97,7 +97,7 @@ test("an untracked escaping symlink survives a rewind as a link; the kernel stil
   }
 });
 
-test("REGRESSION: restore fails loudly when the worktree cannot reach the target state", () => {
+test("REGRESSION: restore fails loudly when the worktree cannot reach the target state", { skip: process.platform === "win32" && "chmod cannot make a folder read-only on Windows" }, () => {
   const { store, root } = makeStore();
   const sub = path.join(root, "sub");
   const chmodBack = (): void => {
@@ -144,7 +144,7 @@ test("REGRESSION: restore fails loudly when the worktree cannot reach the target
   }
 });
 
-test("REGRESSION: a restore that cannot REMOVE a reverted file fails loudly instead of swallowing the error", () => {
+test("REGRESSION: a restore that cannot REMOVE a reverted file fails loudly instead of swallowing the error", { skip: process.platform === "win32" && "chmod cannot make a folder read-only on Windows" }, () => {
   const { store, root } = makeStore();
   try {
     fs.writeFileSync(path.join(root, "a.txt"), "a\n", "utf8");
@@ -177,7 +177,7 @@ test("REGRESSION: a restore that cannot REMOVE a reverted file fails loudly inst
   }
 });
 
-test("REGRESSION: diff synthesizes hunks for untracked files with special characters in their names", () => {
+test("REGRESSION: diff synthesizes hunks for untracked files with special characters in their names", { skip: process.platform === "win32" && "Windows forbids control characters in file names" }, () => {
   const { store, root } = makeStore();
   try {
     fs.writeFileSync(path.join(root, "a.txt"), "a\n", "utf8");

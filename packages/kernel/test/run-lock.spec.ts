@@ -162,7 +162,7 @@ function lockPathsOf(aetherDir: string): { lockPath: string } {
   return { lockPath: path.join(path.resolve(aetherDir), 'run.lock') };
 }
 
-test('ZOMBIE SEMANTICS: a dead-but-unreaped holder is detected DEAD via /proc and stolen immediately (no reap dependency)', async () => {
+test('ZOMBIE SEMANTICS: a dead-but-unreaped holder is detected DEAD via /proc and stolen immediately (no reap dependency)', { skip: process.platform === "win32" && "needs /proc and zombie processes" }, async () => {
   const aetherDir = path.join(tmpDir(), '.aether');
   const { lockPath } = lockPathsOf(aetherDir);
   fs.mkdirSync(aetherDir, { recursive: true });

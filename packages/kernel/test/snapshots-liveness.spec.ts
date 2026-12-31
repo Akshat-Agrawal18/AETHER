@@ -23,7 +23,7 @@ function makeStore(): { store: GitSnapshotStore; root: string } {
   return { store, root };
 }
 
-test("git invocations time out instead of deadlocking the kernel", () => {
+test("git invocations time out instead of deadlocking the kernel", { skip: process.platform === "win32" && "the fake git is a shell script" }, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "aether-snap-timeout-"));
   const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), "aether-git-shim-"));
   const previousPath = process.env.PATH;
@@ -153,7 +153,7 @@ test("restore with a symlink in the snapshot never writes or deletes outside the
   }
 });
 
-test("a mid-restore git failure reports precisely and the workspace stays recoverable", () => {
+test("a mid-restore git failure reports precisely and the workspace stays recoverable", { skip: process.platform === "win32" && "chmod cannot make a folder read-only on Windows" }, () => {
   const { store, root } = makeStore();
   try {
     fs.writeFileSync(path.join(root, "a.txt"), "a\n", "utf8");

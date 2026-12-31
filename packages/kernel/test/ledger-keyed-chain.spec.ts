@@ -362,7 +362,8 @@ test("v2 KEYFILE (managed): hmacKey:true generates a 0600 keyfile; later opens s
     bootstrap.close();
 
     assert.equal(fs.existsSync(keyPath), true, "the managed keyfile was generated at creation");
-    assert.equal((fs.statSync(keyPath).mode & 0o777), 0o600, "the keyfile is owner-only readable");
+    // Windows has no POSIX mode bits; the file inherits the folder's permissions there.
+    if (process.platform !== "win32") assert.equal((fs.statSync(keyPath).mode & 0o777), 0o600, "the keyfile is owner-only readable");
     const keyBytes = fs.readFileSync(keyPath, "utf8").trim();
     assert.match(keyBytes, /^[0-9a-f]{64}$/, "the generated key is 32 random bytes hex-encoded");
 
@@ -561,7 +562,7 @@ function keyfileProbe(
   });
 }
 
-test("v2 KEYFILE (managed): a FIFO planted at the keyfile path never hangs the ledger constructor — a typed refusal instead", async () => {
+test("v2 KEYFILE (managed): a FIFO planted at the keyfile path never hangs the ledger constructor — a typed refusal instead", { skip: process.platform === "win32" && "Windows has no FIFOs" }, async () => {
   const root = makeDir("aether-ledger-keyfifo-");
   const dbPath = path.join(root, ".aether", "ledger.db");
   const keyPath = path.join(root, ".aether", "ledger.key");

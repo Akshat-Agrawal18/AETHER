@@ -129,7 +129,7 @@ function killSilently(pid: number | undefined): void {
 // Zombie recovery (pass-5 remaining item: the reap dependency)
 // ---------------------------------------------------------------------------
 
-test("ZOMBIE RECOVERY (SIGKILL mid-hold): the next acquire steals immediately, before the holder is reaped", async () => {
+test("ZOMBIE RECOVERY (SIGKILL mid-hold): the next acquire steals immediately, before the holder is reaped", { skip: process.platform === "win32" && "needs /proc and zombie processes" }, async () => {
   const aetherDir = path.join(tmpDir(), ".aether");
   const lockPath = path.join(aetherDir, "run.lock");
   const pidFile = path.join(tmpDir(), "gpid.txt");
@@ -165,7 +165,7 @@ test("ZOMBIE RECOVERY (SIGKILL mid-hold): the next acquire steals immediately, b
   }
 });
 
-test("ZOMBIE FALLBACK: without /proc evidence the historical kill(pid,0) semantics return (zombie blocks)", async () => {
+test("ZOMBIE FALLBACK: without /proc evidence the historical kill(pid,0) semantics return (zombie blocks)", { skip: process.platform === "win32" && "needs /proc and zombie processes" }, async () => {
   const aetherDir = path.join(tmpDir(), ".aether");
   const lockPath = path.join(aetherDir, "run.lock");
   const pidFile = path.join(tmpDir(), "gpid.txt");
@@ -236,7 +236,7 @@ async function spawnLiveHolder(): Promise<{ pid: number; ticks: number }> {
   return { pid: child.pid!, ticks };
 }
 
-test("PID REUSE: a live pid with MISMATCHED start-ticks is stale (stolen immediately)", async () => {
+test("PID REUSE: a live pid with MISMATCHED start-ticks is stale (stolen immediately)", { skip: process.platform === "win32" && "needs /proc and zombie processes" }, async () => {
   const aetherDir = path.join(tmpDir(), ".aether");
   const lockPath = path.join(aetherDir, "run.lock");
   fs.mkdirSync(aetherDir, { recursive: true });
@@ -260,7 +260,7 @@ test("PID REUSE: a live pid with MISMATCHED start-ticks is stale (stolen immedia
   }
 });
 
-test("PID REUSE: MATCHING start-ticks keep a genuinely live holder blocking (never stolen)", async () => {
+test("PID REUSE: MATCHING start-ticks keep a genuinely live holder blocking (never stolen)", { skip: process.platform === "win32" && "needs /proc and zombie processes" }, async () => {
   const aetherDir = path.join(tmpDir(), ".aether");
   const lockPath = path.join(aetherDir, "run.lock");
   fs.mkdirSync(aetherDir, { recursive: true });
@@ -665,7 +665,7 @@ function acquireProbe(
   });
 }
 
-test("FIFO LOCK: a FIFO planted at the lock path never hangs the acquire (corrupt content, reported then stolen after the grace)", async () => {
+test("FIFO LOCK: a FIFO planted at the lock path never hangs the acquire (corrupt content, reported then stolen after the grace)", { skip: process.platform === "win32" && "Windows has no FIFOs" }, async () => {
   const aetherDir = path.join(tmpDir(), ".aether");
   const lockPath = path.join(aetherDir, "run.lock");
   fs.mkdirSync(aetherDir, { recursive: true });
