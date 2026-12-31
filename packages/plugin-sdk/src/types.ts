@@ -104,6 +104,8 @@ export interface ToolCallRequest {
    * `tool_call` event payload and surfaced through the provenance WHY channel.
    */
   sources?: ArgSource[];
+  /** Set only after checking with the outside system that an interrupted command is safe to run again. */
+  reconciled?: boolean;
 }
 
 export interface VerificationOutcome {

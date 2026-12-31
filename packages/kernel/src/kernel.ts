@@ -408,6 +408,30 @@ export class Kernel implements ToolExecutor {
       }
     }
 
+    // A shell command can change the outside world, which no snapshot restores. An intent with no
+    // result means the outcome is unknown, so do not run it again until the caller has checked.
+    // The key lets the outside service drop duplicates; it is stable only while parentTaskId is.
+    const intentHash =
+      tool === 'shell_exec'
+        ? sha256Hex(JSON.stringify([sessionId, req.parentTaskId ?? '', args.command, args.cwd ?? '']))
+        : undefined;
+    if (intentHash !== undefined && req.reconciled !== true) {
+      const last = this.ledger
+        .listEvents({ sessionId, kinds: ['snapshot', 'tool_call'] })
+        .filter((e) => e.payloadJson?.includes(intentHash))
+        .pop();
+      if (last?.kind === 'snapshot') {
+        return this.recordBlocked(
+          tool,
+          args,
+          sessionId,
+          req.parentTaskId,
+          'outcome unknown: this command started before and has no recorded result. ' +
+            'Check the outside system, then retry with reconciled: true',
+        );
+      }
+    }
+
     // 3) Pre-effect snapshot: every mutation is preceded by a content address
     //    of the workspace, so any step can be rewound deterministically. A
     //    snapshot (or its ledger recording) that fails closes the pipeline:
@@ -428,7 +452,7 @@ export class Kernel implements ToolExecutor {
           parentTaskId: req.parentTaskId,
           kind: 'snapshot',
           snapshotSha: pre.sha,
-          payload: { label: `pre:${tool}`, filesChanged: pre.filesChanged },
+          payload: { label: `pre:${tool}`, filesChanged: pre.filesChanged, ...(intentHash && { intentHash }) },
         });
       } catch (error) {
         this.gateStats.snapshotFailed += 1;
@@ -470,7 +494,10 @@ export class Kernel implements ToolExecutor {
       await this.appendToolError(sessionId, req.parentTaskId, tool, output);
     } else {
       try {
-        const outcome = await handler(args, this.toolContext);
+        const context = intentHash
+          ? { ...this.toolContext, env: { ...this.toolContext.env, AETHER_IDEMPOTENCY_KEY: intentHash } }
+          : this.toolContext;
+        const outcome = await handler(args, context);
         ok = outcome.ok;
         exitCode = outcome.exitCode;
         output = redactSecrets(outcome.output);
@@ -502,7 +529,7 @@ export class Kernel implements ToolExecutor {
     //    already happened, so the honest result is returned, the failure is
     //    reported loudly on stderr, recorded in the error channel and flagged
     //    on the result metadata.
-    const payload: Record<string, unknown> = { ok, output: truncateTail(output, 8192) };
+    const payload: Record<string, unknown> = { ok, output: truncateTail(output, 8192), ...(intentHash && { intentHash }) };
     if (typeof req.reason === 'string' && req.reason.length > 0) {
       payload.reason = truncateTail(req.reason, 400);
     }
