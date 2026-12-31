@@ -481,3 +481,26 @@ test("REGRESSION: health() reports snapshotsReady=false when the tracking ref da
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a shell command with no recorded result is not re-run until reconciled", async () => {
+  const { kernel, root } = makeKernel();
+  const session = kernel.ledger.beginSession("goal");
+  const req = { tool: "shell_exec" as const, args: { command: ["echo", "hi"] }, sessionId: session.sessionId };
+  try {
+    assert.equal((await kernel.execute(req)).ok, true);
+    assert.equal((await kernel.execute(req)).ok, true, "a finished command can repeat");
+
+    // What a crash leaves behind: the intent, with no tool_call after it.
+    const [intent] = kernel.ledger.listEvents({ sessionId: session.sessionId, kinds: ["snapshot"] });
+    kernel.ledger.appendEvent({
+      sessionId: session.sessionId,
+      kind: "snapshot",
+      payload: JSON.parse(intent.payloadJson ?? "{}"),
+    });
+    assert.match((await kernel.execute(req)).blocked?.reason ?? "", /outcome unknown/);
+    assert.equal((await kernel.execute({ ...req, reconciled: true })).ok, true);
+  } finally {
+    kernel.ledger.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

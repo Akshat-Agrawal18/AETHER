@@ -37,7 +37,7 @@ const CLI_BIN = path.join(REPO_ROOT, "packages", "cli", "dist", "bin", "aether.j
 /** Runs the built CLI binary and resolves { code, stdout, stderr }. */
 function execCli(args: string[], cwd: string = REPO_ROOT): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile("node", [CLI_BIN, ...args], { cwd }, (error, stdout, stderr) => {
+    execFile("node", [CLI_BIN, ...args], { cwd, env: { ...process.env, NO_COLOR: "1" } }, (error, stdout, stderr) => {
       resolve({ code: error ? (error.code as number) ?? 1 : 0, stdout: String(stdout), stderr: String(stderr) });
     });
   });
